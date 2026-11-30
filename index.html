@@ -12910,17 +12910,58 @@ function _eqTextColor(hex){
   const lum=(0.299*r+0.587*g+0.114*b)/255;
   return lum>0.62?'#101418':'#ffffff';
 }
+// _eqBase = JSON das equipes na última leitura/gravação desta tela. Serve para juntar (30/11/2026):
+// uma tela aberta há horas gravava a lista inteira e desfazia o que outra tela (ou o banco) mudou.
+let _eqBase=null;
+async function _eqLerServidor(){
+  const r=await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main&select=equipes",{headers:HEADERS_SB});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const d=await r.json();
+  return (d&&d[0]&&d[0].equipes)||null;
+}
 async function loadEquipes(){
   try{
-    const r=await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main&select=equipes",{headers:HEADERS_SB});
-    const d=await r.json();
-    const e=d&&d[0]&&d[0].equipes;
-    if(e){ equipesData=Object.assign({}, e, { vincular_metas:!!e.vincular_metas, lista:Array.isArray(e.lista)?e.lista:[] }); }
+    const e=await _eqLerServidor();
+    if(e){ equipesData=Object.assign({}, e, { vincular_metas:!!e.vincular_metas, lista:Array.isArray(e.lista)?e.lista:[] }); _eqBase=JSON.stringify(equipesData); }
   }catch(err){}
 }
-async function saveEquipes(silent){
+// junta 3 vias: o que ESTA tela mudou (loc ≠ base) vence; o resto vem do servidor. Equipes por id.
+function _eqMesclar(base, loc, srv){
+  const J=x=>JSON.stringify(x===undefined?null:x), out={};
+  new Set([...Object.keys(srv||{}), ...Object.keys(loc||{})]).forEach(k=>{ if(k==='lista') return;
+    out[k] = J(loc[k])!==J(base[k]) ? loc[k] : (srv||{})[k]; });
+  const porId=l=>{ const m={}; (Array.isArray(l)?l:[]).forEach(e=>{ if(e&&e.id) m[e.id]=e; }); return m; };
+  const B=porId(base.lista), L=porId(loc.lista), S=porId(srv&&srv.lista), lista=[], usados=new Set();
+  (Array.isArray(loc.lista)?loc.lista:[]).forEach(l=>{ if(!l||!l.id){ lista.push(l); return; } usados.add(l.id);
+    const b=B[l.id], s=S[l.id];
+    if(!b) { lista.push(l); return; }                              // equipe nova desta tela
+    if(J(l)!==J(b)) { lista.push(l); return; }                    // esta tela mudou a equipe
+    if(s) lista.push(s);                                          // não mudou aqui: vale a do servidor (se ainda existe)
+  });
+  (Array.isArray(srv&&srv.lista)?srv.lista:[]).forEach(s=>{ if(!s||!s.id||usados.has(s.id)) return;
+    if(!B[s.id]) lista.push(s);                                   // equipe nova de outra tela
+    else if(J(s)!==J(B[s.id])) lista.push(s);                     // apagada aqui, mas mudada lá: mantém
+  });
+  out.lista=lista; return out;
+}
+let _eqFila=Promise.resolve(true);
+function saveEquipes(silent){ _eqFila=_eqFila.then(()=>_saveEquipesAgora(silent), ()=>_saveEquipesAgora(silent)); return _eqFila; }
+async function _saveEquipesAgora(silent){
   try{
-    await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main",{method:"PATCH",headers:HEADERS_SB,body:JSON.stringify({equipes:equipesData})});
+    let enviar=equipesData;
+    if(_eqBase){
+      try{
+        const srv=await _eqLerServidor();
+        if(srv){ const m=_eqMesclar(JSON.parse(_eqBase), equipesData, srv);
+          Object.keys(equipesData).forEach(k=>{ if(!(k in m)) delete equipesData[k]; });
+          Object.assign(equipesData, m, { vincular_metas:!!m.vincular_metas, lista:Array.isArray(m.lista)?m.lista:[] });
+          enviar=equipesData; }
+      }catch(e){}
+    }
+    const corpo=JSON.stringify({equipes:enviar});
+    _eqBase=JSON.stringify(enviar);
+    const r=await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main",{method:"PATCH",headers:HEADERS_SB,body:corpo});
+    if(!r.ok) throw new Error('HTTP '+r.status);
     if(!silent) showToast("Salvo ✓");
     return true;
   }catch(e){ if(!silent) showToast("Erro ao salvar equipes",true); return false; }
