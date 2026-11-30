@@ -7061,11 +7061,35 @@ function registrarLimpeza(key){
   if(obs === null) return; // cancelou
   const agora = new Date().toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
   if(!celulas[key].historico_limpeza) celulas[key].historico_limpeza = [];
-  celulas[key].historico_limpeza.push({ data:agora, responsavel:responsavel.trim()||'—', obs:obs.trim() });
+  const reg = { data:agora, responsavel:responsavel.trim()||'—', obs:obs.trim() };
+  celulas[key].historico_limpeza.push(reg);
   celulas[key].ultima_limpeza = agora;
   saveToAPI(celulas);
   renderDetail();
   showToast("Limpeza registrada ✓");
+  _avisarLimpezaWhats(key, reg);
+}
+// Aviso de limpeza no WhatsApp (30/11/2026): SÓ estes dois números, via bot MR.ROBOT. Falha em silêncio.
+const LIMPEZA_AVISO_FONES = ["5511963262732","5511996260219"];
+function _avisarLimpezaWhats(key, reg){
+  try{
+    const c = celulas[key] || {};
+    const nome = c.nome ? String(c.nome) : ("Robô "+key);
+    const msg = "\u{1F9F9} *Limpeza registrada — Tremps*\n\n"
+      + "Robô: *" + nome + "*\n"
+      + "Feita por: " + (reg.responsavel||"—") + "\n"
+      + "Quando: " + String(reg.data||"").replace(",","") + "\n"
+      + (reg.obs ? "Obs: " + reg.obs + "\n" : "")
+      + "\n_Aviso automático do site._";
+    const dedupBase = "limp_" + key + "_" + String(reg.data||"").replace(/[^0-9]/g,"");
+    LIMPEZA_AVISO_FONES.forEach(num=>{
+      fetch(SUPABASE_URL+"/functions/v1/whatsapp-bot",{
+        method:"POST",
+        headers:{"Content-Type":"application/json","Authorization":"Bearer "+SUPABASE_KEY,"apikey":SUPABASE_KEY},
+        body:JSON.stringify({tipo:"alerta",phone:num,mensagem:msg,dedup_key:dedupBase+"_"+num})
+      }).catch(()=>{});
+    });
+  }catch(e){}
 }
 
 function removerHistLimpeza(key,idx){
