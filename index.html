@@ -2926,14 +2926,31 @@ function _ehSextaSem1430(ano, mes, dia){
   const d = new Date(ano, mes, dia);
   return d.getDay() === 5 && d.getTime() >= SEXTA_SEM_1430_DESDE.getTime();
 }
+// Pausas do horário 06:00/07:00: [início, fim] (fim incluso; null = pausa ainda valendo).
+// Para voltar com 06/07, ponha a data do último dia SEM essas horas no lugar do null.
+const HORAS_CEDO_PAUSAS = [
+  [new Date(2026, 10, 30), null], // 30/11/2026 em diante: sem 06:00 e 07:00
+];
+function _cedoPausado(t){
+  return HORAS_CEDO_PAUSAS.some(([de, ate]) => t >= de.getTime() && (!ate || t <= ate.getTime()));
+}
+// Dia pausado que mesmo assim teve algo lançado em 06/07 continua mostrando essas colunas (nada some).
+function _diaTemCedo(chave){
+  try{
+    const k = metaApKey(); const dd = k && celulas[k] && celulas[k].metas_dias && celulas[k].metas_dias[chave];
+    if(!dd) return false;
+    return Object.values(dd).some(rd => rd && typeof rd === 'object' && HORAS_CEDO.some(h => String(rd[campoH(h)] || '').trim() !== ''));
+  }catch(e){ return false; }
+}
 // Horas do turno dia para uma data específica (chave "ano_mes_dia"): remove 14:30 nas sextas a partir do corte
-// e tira 06:00/07:00 dos dias antes de HORAS_CEDO_DESDE
+// e tira 06:00/07:00 dos dias antes de HORAS_CEDO_DESDE e dos dias em HORAS_CEDO_PAUSAS
 function horasDiaPara(chave){
   if(typeof chave === 'string'){
     const p = chave.split('_').map(Number);
     if(p.length === 3 && !p.some(isNaN)){
       let hs = HORAS_DIA;
-      if(new Date(p[0], p[1], p[2]).getTime() < HORAS_CEDO_DESDE.getTime()) hs = hs.filter(h => !HORAS_CEDO.includes(h));
+      const t = new Date(p[0], p[1], p[2]).getTime();
+      if(t < HORAS_CEDO_DESDE.getTime() || (_cedoPausado(t) && !_diaTemCedo(chave))) hs = hs.filter(h => !HORAS_CEDO.includes(h));
       if(_ehSextaSem1430(p[0], p[1], p[2])) hs = hs.filter(h => h !== '14:30');
       return hs;
     }
