@@ -4860,6 +4860,7 @@ function getCellTipo(k) {
   if (k === '__prodrobo') return 'prod_robo';
   if (k === '__histmetas') return 'hist_metas';
   if (k === '__simdash') return 'sim_dash';
+  if (k === '__mapasoldas') return 'mapa_soldas';
   if (k === '__gerenciar') return 'gerenciar';
   if (!celulas[k]) return 'robo';
   const n = (celulas[k].nome||'').toLowerCase();
@@ -5384,6 +5385,7 @@ const SB_IC = {
   painel: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4.2-4.2"/><circle cx="12" cy="15" r="1.3"/>',
   prodrobo: '<path d="M3 21h18"/><path d="M5 21v-9l4 2.5V12l4 2.5V12l4 2.5V7l3 1.5V21"/>',
   histmetas: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/><path d="M3.5 12H2M22 12h-1.5"/>',
+  mapasoldas: '<path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z"/><circle cx="9" cy="10" r="1.3"/><circle cx="14.5" cy="12.5" r="1.3"/><path d="M9.9 10.5l3.7 1.6"/>',
   simdash: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M10 7.5v5l4-2.5z"/>',
   metas: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
   producao_mensal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
@@ -5457,6 +5459,7 @@ function renderSidebar(){
     html += item('__funcionarios', 'funcionarios', 'Funcionários', 'Desempenho individual');
     if(isAdmin){
       html += item('__tarefas', 'tarefas', 'Tarefas Diárias', 'Rotina diária');
+      html += item('__mapasoldas', 'mapasoldas', 'Mapa de Soldas 3D', 'Nº das soldas por peça');
       html += item('__simdash', 'simdash', 'Simulação do Dashboard', 'Valores fictícios para teste');
       html += item('__gerenciar', 'gerenciar', 'Gerenciar', 'Configurações do host');
     }
@@ -7191,6 +7194,10 @@ function _renderDetailInner(){
   if(selected==='__prodrobo'){renderProdRobo();return;}
   if(selected==='__histmetas'){renderHistMetas();return;}
   if(selected==='__simdash'){renderSimDash();return;}
+  if(selected==='__mapasoldas'){
+    if(!isAdmin){ selected='__maparobos'; renderSidebar(); renderMapaRobos(); return; }
+    renderMapaSoldas(); return;
+  }
   if(selected==='__maparobos'){renderMapaRobos();return;}
   if(selected==='__gerenciar'){
     if(!isAdmin){ selected='__maparobos'; renderMapaRobos(); return; }
@@ -25701,6 +25708,1179 @@ select.fs-native{position:absolute!important;opacity:0!important;pointer-events:
   function iniciar(){ varrer(); mo.observe(document.body, {childList:true, subtree:true}); }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
+</script>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAPA DE SOLDAS 3D (só HOST, 02/12/2026)
+   Consulta rápida: qual é o número da solda na trajetória do robô, sem entrar no robô.
+   Só visual — o app NÃO manda nada para o robô nem para o Bosch.
+   Dados: tabela mapa_soldas (1 linha por robô + código da peça). Fica FORA do `dados`
+   porque o gatilho trg_arquiva_dados copia a linha main inteira para o histórico a cada
+   gravação do conteudo — as fotos iam multiplicar o histórico.
+     dados = { modelo:[{t:'chapa'|'bloco'|'cil'|'dobra', s:[x,y,z], p:[x,y,z], r:[graus], e?, a?}],
+               pontos:[{n, x, y, z, nx, ny, nz, obs}], fotoPlana:bool, fotoLado:mm, atualizadoEm }
+     foto  = JPEG comprimido (base64), só é enviado quando muda
+   3D: Three.js (jsdelivr, carregado só quando a aba abre) + OrbitControls + TransformControls.
+   Unidade do esboço: milímetros, Y para cima.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const MS_TABELA = 'mapa_soldas';
+const MS_THREE = 'https://cdn.jsdelivr.net/npm/three@0.160.0';
+// Gancho para o futuro: modelo 3D real do fabricante (.glb). Quando existir, _msCriarRobo carrega
+// o arquivo e pendura as malhas nas mesmas juntas j1..j6 — a IK e a animação continuam iguais.
+const MS_ROBO_GLB = { FANUC: '', KUKA: '' };
+const MS = {
+  robo: '', cod: '', lista: {}, listaOk: false, semTabela: false, carregando: false,
+  peca: null, foto: '', fotoMudou: false, edit: false, ferr: 'solda', selPrim: -1, selPonto: -1,
+  salvarT: null, gl: null, lib: null, libErro: '', arrastando: -1
+};
+const _msK = (r, c) => r + '|' + c;
+const _msR1 = v => Math.round(v * 10) / 10;
+
+function _msRobos(){
+  return Object.keys(celulas).filter(k => getCellTipo(k) === 'robo')
+    .sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+}
+function _msMarca(rb){ const n = String((celulas[rb] || {}).nome || ''); return /kuka/i.test(n) ? 'KUKA' : /fanuc/i.test(n) ? 'FANUC' : 'ROBÔ'; }
+function _msNormCod(c){ return String(c == null ? '' : c).trim().toUpperCase().replace(/\s+/g, ''); }
+
+/* ---------- CSS (injetado uma vez) ---------- */
+(function _msCSS(){
+  if(document.getElementById('ms-styles')) return;
+  const s = document.createElement('style'); s.id = 'ms-styles';
+  s.textContent = `
+.ms-wrap{color:#d8dde6}
+.ms-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ms-tt{font-size:24px;font-weight:800;color:#fff;letter-spacing:.04em}
+.ms-st{font-size:12.5px;color:#7a8698;margin-top:5px;max-width:760px;line-height:1.5}
+.ms-acts{display:flex;gap:7px;flex-wrap:wrap}
+.ms-btn{background:#0f1318;border:1px solid #2e3b4e;border-radius:8px;padding:8px 13px;color:#d8dde6;font-weight:700;cursor:pointer;font-family:inherit;font-size:13px;white-space:nowrap;transition:border-color var(--dur-fast) ease,transform var(--dur-fast) var(--ease-out)}
+.ms-btn:active{transform:scale(.96)}
+@media (hover:hover) and (pointer:fine){.ms-btn:hover{border-color:#00e87a80}}
+.ms-btn.pri{background:#00e87a;border-color:#00e87a;color:#04120a}
+.ms-btn.on{background:#00e87a1f;border-color:#00e87a;color:#00e87a}
+.ms-btn.red{border-color:#ff5b6a60;color:#ff8a94}
+.ms-btn:disabled{opacity:.45;cursor:default}
+.ms-btn.sm{padding:6px 10px;font-size:12px}
+.ms-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.ms-lb{font-size:11px;color:#8a95a8;text-transform:uppercase;letter-spacing:.08em}
+.ms-sel,.ms-in{background:#0f1318;border:1px solid #2e3b4e;border-radius:8px;padding:8px 10px;color:#fff;font-family:inherit;font-size:14px;font-weight:700;outline:none}
+.ms-in:focus,.ms-sel:focus{border-color:#00e87a}
+.ms-in.cod{width:130px}
+.ms-chips{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 10px}
+.ms-chip{background:#0c1016;border:1px solid #1e2530;border-radius:99px;padding:5px 11px;font-size:12px;font-weight:700;color:#aeb8c7;cursor:pointer;font-family:inherit}
+.ms-chip.on{border-color:#00e87a;color:#00e87a;background:#00e87a14}
+.ms-chip small{color:#6b7689;font-weight:600;margin-left:4px}
+.ms-aviso{background:#ffb30014;border:1px solid #ffb30055;color:#ffd27a;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.5;margin-bottom:10px}
+.ms-aviso code{background:#0006;padding:1px 5px;border-radius:4px;color:#fff}
+.ms-ed{background:#0a0e14;border:1px solid #1e2a38;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+.ms-ed-l{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ms-ed-t{font-size:10.5px;color:#6b7689;text-transform:uppercase;letter-spacing:.1em;font-weight:800;min-width:74px}
+.ms-ed-sep{width:1px;height:22px;background:#1e2530;margin:0 4px}
+.ms-thumb{width:38px;height:38px;border-radius:6px;object-fit:cover;border:1px solid #2e3b4e;cursor:zoom-in}
+.ms-num{width:64px;background:#0f1318;border:1px solid #2e3b4e;border-radius:6px;padding:5px 6px;color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;outline:none;text-align:center}
+.ms-num:focus{border-color:#00e87a}
+.ms-grp{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#8a95a8;font-weight:700}
+.ms-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px}
+.ms-view{position:relative;min-width:0;height:calc(100vh - 250px);min-height:420px;max-height:820px;border:1px solid #1e2530;border-radius:12px;overflow:hidden;background:#080b0f;touch-action:none}
+.ms-view canvas{display:block;width:100%;height:100%;outline:none}
+.ms-view.solda canvas{cursor:crosshair}
+.ms-load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#7a8698;font-size:13px;text-align:center;padding:20px}
+.ms-spin{width:26px;height:26px;border:3px solid #1e2530;border-top-color:#00e87a;border-radius:50%;animation:ms-gira .8s linear infinite}
+@keyframes ms-gira{to{transform:rotate(360deg)}}
+.ms-ctl{position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;gap:6px;background:#0a0e14e6;border:1px solid #1e2a38;border-radius:10px;padding:6px 8px;backdrop-filter:blur(6px)}
+.ms-ctl .ms-btn{padding:6px 10px;font-size:13px}
+.ms-ctl input[type=range]{flex:1;min-width:60px;accent-color:#00e87a}
+.ms-ctl .ms-pos{font-size:12px;font-weight:800;color:#00e87a;white-space:nowrap;min-width:64px;text-align:right}
+.ms-tr{position:absolute;top:8px;right:8px;display:flex;gap:6px}
+.ms-tr .ms-btn{background:#0a0e14e6;padding:6px 10px}
+.ms-info{position:absolute;top:8px;left:8px;max-width:min(300px,calc(100% - 120px));background:#0a0e14f0;border:1px solid #ffd40070;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.45;display:none}
+.ms-info.on{display:block}
+.ms-info b{color:#ffd400;font-size:17px}
+.ms-info .x{position:absolute;top:4px;right:6px;background:none;border:none;color:#7a8698;font-size:15px;cursor:pointer;padding:2px 4px}
+.ms-dica{position:absolute;left:50%;transform:translateX(-50%);bottom:58px;background:#000b;border-radius:99px;padding:5px 12px;font-size:11.5px;color:#cfd6e0;white-space:nowrap;pointer-events:none}
+.ms-side{border:1px solid #1e2530;border-radius:12px;background:#080b0f;display:flex;flex-direction:column;min-height:0;height:calc(100vh - 250px);min-height:420px;max-height:820px}
+.ms-sh{padding:10px;border-bottom:1px solid #1e2530;display:flex;flex-direction:column;gap:7px}
+.ms-sh .ms-in{width:100%;box-sizing:border-box}
+.ms-sh-t{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#8a95a8;font-weight:700}
+.ms-sh-t b{color:#fff;font-size:15px}
+.ms-ls{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 0}
+.ms-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid #0f1318;cursor:pointer;transition:background var(--dur-fast) ease}
+@media (hover:hover) and (pointer:fine){.ms-row:hover{background:#0f141b}}
+.ms-row.sel{background:#ffd4001a;box-shadow:inset 3px 0 0 #ffd400}
+.ms-row.at{background:#00e87a1a;box-shadow:inset 3px 0 0 #00e87a}
+.ms-row.drag{opacity:.4}
+.ms-row.alvo{box-shadow:inset 0 2px 0 #00e5ff}
+.ms-n{min-width:34px;height:26px;border-radius:7px;background:#ff5b2e22;border:1px solid #ff5b2e66;color:#ff9a7a;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center}
+.ms-row.sel .ms-n{background:#ffd400;color:#1a1400;border-color:#ffd400}
+.ms-row.at .ms-n{background:#00e87a;color:#04120a;border-color:#00e87a}
+.ms-obs{flex:1;min-width:0;font-size:12.5px;color:#aeb8c7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-obs.vz{color:#4c566a;font-style:italic}
+.ms-row .ms-in{flex:1;min-width:0;padding:5px 7px;font-size:12.5px;font-weight:600}
+.ms-hd{cursor:grab;color:#4c566a;font-size:15px;padding:0 2px;user-select:none}
+.ms-mini{background:none;border:1px solid #2e3b4e;color:#aeb8c7;border-radius:6px;width:26px;height:26px;cursor:pointer;font-size:12px;flex-shrink:0;padding:0}
+.ms-mini.red{color:#ff8a94;border-color:#ff5b6a55}
+.ms-vazio{padding:18px 12px;color:#6b7689;font-size:12.5px;line-height:1.5;text-align:center}
+.ms-salvo{font-size:11.5px;font-weight:700;color:#6b7689}
+.ms-salvo.ok{color:#00e87a}.ms-salvo.err{color:#ff5b6a}.ms-salvo.ing{color:#ffb300}
+@media (max-width:900px){
+  .ms-tt{font-size:20px}
+  .ms-main{grid-template-columns:minmax(0,1fr)}
+  .ms-view{height:56vh;min-height:320px}
+  .ms-side{height:auto;max-height:none;min-height:0}
+  .ms-ls{max-height:50vh}
+  .ms-ctl{flex-wrap:wrap}
+  .ms-ctl input[type=range]{order:9;flex-basis:100%}
+  .ms-dica{display:none}
+  .ms-ed-t{min-width:0;width:100%}
+  .ms-ed-sep{display:none}
+}`;
+  document.head.appendChild(s);
+})();
+
+/* ---------- Banco ---------- */
+async function _msCarregarLista(){
+  MS.carregando = true;
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?select=robo,codigo,dados,atualizado_em', {headers: HEADERS_SB, signal: AbortSignal.timeout(20000)});
+    if(!r.ok){
+      const t = await r.text();
+      if(r.status === 404 || /PGRST205|does not exist|Could not find the table/i.test(t)){ MS.semTabela = true; }
+      throw new Error('http ' + r.status);
+    }
+    const l = await r.json(), m = {};
+    (Array.isArray(l) ? l : []).forEach(x => { if(x && x.robo && x.codigo) m[_msK(x.robo, x.codigo)] = x; });
+    MS.lista = m; MS.listaOk = true; MS.semTabela = false;
+  }catch(e){ if(!MS.semTabela) showToast('Não consegui ler o Mapa de Soldas agora', true); }
+  MS.carregando = false;
+}
+async function _msLerFoto(rb, cod){
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?robo=eq.' + encodeURIComponent(rb) + '&codigo=eq.' + encodeURIComponent(cod) + '&select=foto', {headers: HEADERS_SB, signal: AbortSignal.timeout(25000)});
+    if(!r.ok) return '';
+    const l = await r.json(); return (l && l[0] && l[0].foto) || '';
+  }catch(e){ return ''; }
+}
+function _msStatus(txt, cls){ const el = document.getElementById('msSalvo'); if(el){ el.textContent = txt || ''; el.className = 'ms-salvo ' + (cls || ''); } }
+function _msSalvar(){
+  if(!MS.peca || !isAdmin) return;
+  clearTimeout(MS.salvarT); _msStatus('Salvando…', 'ing');
+  MS.salvarT = setTimeout(_msGravarAgora, 700);
+}
+async function _msGravarAgora(){
+  clearTimeout(MS.salvarT); MS.salvarT = null;
+  if(!MS.peca || !MS.robo || !MS.cod) return true;
+  if(MS.semTabela){ _msStatus('Tabela não criada', 'err'); return false; }
+  const rb = MS.robo, cod = MS.cod;
+  MS.peca.pontos.forEach((p, i) => { p.n = i + 1; });
+  MS.peca.atualizadoEm = new Date().toISOString();
+  const corpo = {robo: rb, codigo: cod, dados: MS.peca, atualizado_em: MS.peca.atualizadoEm};
+  const mandouFoto = MS.fotoMudou;
+  if(mandouFoto) corpo.foto = MS.foto || null;
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?on_conflict=robo,codigo', {method: 'POST',
+      headers: {...HEADERS_SB, 'Prefer': 'resolution=merge-duplicates,return=minimal'}, body: JSON.stringify(corpo), signal: AbortSignal.timeout(30000)});
+    if(!r.ok) throw new Error('http ' + r.status + ' ' + (await r.text()).slice(0, 120));
+    if(mandouFoto) MS.fotoMudou = false;
+    MS.lista[_msK(rb, cod)] = {robo: rb, codigo: cod, dados: JSON.parse(JSON.stringify(MS.peca)), atualizado_em: corpo.atualizado_em};
+    if(MS.robo === rb && MS.cod === cod) _msStatus('Salvo ✓', 'ok');
+    _msChips();
+    return true;
+  }catch(e){
+    _msStatus('Erro ao salvar', 'err'); showToast('Erro ao salvar o Mapa de Soldas — tente de novo', true); return false;
+  }
+}
+function _msNormPeca(d){
+  d = (d && typeof d === 'object') ? JSON.parse(JSON.stringify(d)) : {};
+  const n3 = (a, def) => Array.isArray(a) ? [0, 1, 2].map(i => Number.isFinite(+a[i]) ? +a[i] : def[i]) : def.slice();
+  const modelo = (Array.isArray(d.modelo) ? d.modelo : []).filter(p => p && typeof p === 'object').map(p => {
+    const t = ['chapa', 'bloco', 'cil', 'dobra'].includes(p.t) ? p.t : 'bloco';
+    const o = {t, s: n3(p.s, [100, 100, 100]).map(v => Math.max(0.5, Math.abs(v))), p: n3(p.p, [0, 0, 0]), r: n3(p.r, [0, 0, 0])};
+    if(t === 'dobra'){ o.e = Math.max(0.5, +p.e || 3); o.a = Math.min(170, Math.max(10, +p.a || 90)); }
+    return o;
+  });
+  const pontos = (Array.isArray(d.pontos) ? d.pontos : []).filter(p => p && Number.isFinite(+p.x)).map((p, i) => ({
+    n: i + 1, x: +p.x || 0, y: +p.y || 0, z: +p.z || 0,
+    nx: Number.isFinite(+p.nx) ? +p.nx : 0, ny: Number.isFinite(+p.ny) ? +p.ny : 1, nz: Number.isFinite(+p.nz) ? +p.nz : 0,
+    obs: typeof p.obs === 'string' ? p.obs : ''
+  }));
+  return {modelo, pontos, fotoPlana: !!d.fotoPlana, fotoLado: +d.fotoLado > 0 ? +d.fotoLado : 600, atualizadoEm: d.atualizadoEm || ''};
+}
+
+/* ---------- Tela ---------- */
+function renderMapaSoldas(force){
+  const mp = document.getElementById('mainPanel'); if(!mp) return;
+  if(!isAdmin){ selected = '__maparobos'; renderSidebar(); renderMapaRobos(); return; }
+  if(!force && mp.querySelector('.ms-wrap')) return;   // a atualização automática não redesenha (o 3D continua rodando)
+  _msDestruir3D();
+  const robos = _msRobos();
+  if(!MS.robo || !robos.includes(MS.robo)) MS.robo = robos[0] || '';
+  if(!MS.cod && MS.robo) MS.cod = _msNormCod((celulas[MS.robo] || {}).codigo_peca).replace(/^—$/, '');
+  mp.innerHTML = `<div class="ms-wrap">
+    <div class="ms-top">
+      <div><div class="ms-tt">🎯 Mapa de Soldas 3D</div>
+        <div class="ms-st">Esboço da peça com as soldas numeradas na ordem da trajetória do robô. Clique numa solda (no 3D ou na lista) para ver o número.
+          É só consulta: o ajuste de corrente continua no Bosch — nada daqui vai para o robô.</div></div>
+      <div class="ms-acts">
+        <button type="button" class="ms-btn ${MS.edit ? 'on' : ''}" id="msBtnEdit" onclick="_msToggleEdit()">${MS.edit ? '✅ Concluir edição' : '✏️ Editar'}</button>
+        <button type="button" class="ms-btn" onclick="_msBackup()" title="Baixar todas as peças (com fotos) em JSON">⬇ Backup</button>
+        <button type="button" class="ms-btn" onclick="document.getElementById('msRestInp').click()" title="Restaurar de um backup JSON">⬆ Restaurar</button>
+        <input type="file" id="msRestInp" accept=".json,application/json" style="display:none" onchange="_msRestaurar(event)">
+      </div>
+    </div>
+    <div id="msAviso"></div>
+    <div class="ms-bar">
+      <span class="ms-lb">Robô</span>
+      <select class="ms-sel" id="msRobo" onchange="_msTrocaRobo(this.value)">${robos.map(k => `<option value="${esc(k)}" ${k === MS.robo ? 'selected' : ''}>${esc(k)} · ${_msMarca(k)}</option>`).join('')}</select>
+      <span class="ms-lb">Peça</span>
+      <input class="ms-in cod" id="msCod" list="msCodLista" value="${esc(MS.cod)}" placeholder="Código" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();_msAbrirDoCampo()}">
+      <datalist id="msCodLista"></datalist>
+      <button type="button" class="ms-btn pri" onclick="_msAbrirDoCampo()">Abrir</button>
+      <span class="ms-salvo" id="msSalvo"></span>
+    </div>
+    <div class="ms-chips" id="msChips"></div>
+    <div id="msEd"></div>
+    <div class="ms-main">
+      <div class="ms-view" id="msView">
+        <div class="ms-load" id="msLoad"><div class="ms-spin"></div><div>Carregando o 3D…</div></div>
+        <div class="ms-info" id="msInfo"></div>
+        <div class="ms-tr">
+          <button type="button" class="ms-btn" onclick="_msEnquadrar(true)" title="Centralizar a vista">⤢</button>
+          <button type="button" class="ms-btn" onclick="_msPrint()" title="Salvar a vista atual em PNG">📷 PNG</button>
+        </div>
+        <div class="ms-dica" id="msDica" style="display:none"></div>
+        <div class="ms-ctl">
+          <button type="button" class="ms-btn" onclick="_msInicio()" title="Voltar ao início">⏮</button>
+          <button type="button" class="ms-btn pri" id="msPlay" onclick="_msPlay()" title="Play / pausa">▶</button>
+          <select class="ms-sel" id="msVel" data-native onchange="_msVel(this.value)" title="Velocidade" style="padding:5px 6px;font-size:12px">
+            <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+          <input type="range" id="msProg" min="0" max="1000" value="0" oninput="_msProgMudou(this.value)" aria-label="Progresso da trajetória">
+          <span class="ms-pos" id="msPos">—</span>
+        </div>
+      </div>
+      <div class="ms-side">
+        <div class="ms-sh">
+          <div class="ms-sh-t"><span>Soldas</span><b id="msQtd">0</b></div>
+          <input class="ms-in" id="msBusca" inputmode="numeric" placeholder="🔎 Nº da solda (ex.: 15)" autocomplete="off"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();_msBuscar(this.value)}" onchange="_msBuscar(this.value)">
+        </div>
+        <div class="ms-ls" id="msLista"></div>
+      </div>
+    </div>
+  </div>`;
+  _msAvisoSync(); _msEdRender(); _msListaRender(); _msChips(); _msDatalist();
+  _msIniciar();
+}
+async function _msIniciar(){
+  if(!MS.listaOk && !MS.carregando) await _msCarregarLista();
+  if(!document.getElementById('msView')) return;
+  _msAvisoSync(); _msChips(); _msDatalist();
+  await _msAbrir(MS.robo, MS.cod, true);
+}
+function _msAvisoSync(){
+  const el = document.getElementById('msAviso'); if(!el) return;
+  el.innerHTML = MS.semTabela ? `<div class="ms-aviso">⚠️ A tabela <code>mapa_soldas</code> ainda não existe no banco. Rode o SQL do Mapa de Soldas no Supabase (SQL Editor) e aperte F5. Até lá dá para olhar o 3D, mas nada é salvo.</div>` : '';
+}
+function _msChips(){
+  const el = document.getElementById('msChips'); if(!el) return;
+  const l = Object.values(MS.lista).filter(x => x.robo === MS.robo).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt', {numeric: true}));
+  el.innerHTML = l.length ? l.map(x => {
+    const n = (x.dados && Array.isArray(x.dados.pontos)) ? x.dados.pontos.length : 0, cj = esc(x.codigo).replace(/'/g, "\\'");
+    return `<button type="button" class="ms-chip ${x.codigo === MS.cod ? 'on' : ''}" onclick="_msAbrir(MS.robo,'${cj}')">${esc(x.codigo)}<small>${n} sold.</small></button>`;
+  }).join('') : `<span class="ms-lb" style="text-transform:none;letter-spacing:0">Nenhuma peça mapeada neste robô ainda${isAdmin ? ' — digite o código e clique em ✏️ Editar' : ''}.</span>`;
+}
+function _msDatalist(){
+  const el = document.getElementById('msCodLista'); if(!el) return;
+  const s = new Set();
+  Object.values(MS.lista).forEach(x => { if(x.robo === MS.robo) s.add(x.codigo); });
+  const c = _msNormCod((celulas[MS.robo] || {}).codigo_peca); if(c && c !== '—') s.add(c);
+  el.innerHTML = [...s].map(c => `<option value="${esc(c)}">`).join('');
+}
+function _msTrocaRobo(rb){
+  MS.robo = rb;
+  const doRobo = Object.values(MS.lista).filter(x => x.robo === rb);
+  const atual = _msNormCod((celulas[rb] || {}).codigo_peca).replace(/^—$/, '');
+  const cod = doRobo.some(x => x.codigo === atual) || !doRobo.length ? atual : doRobo[0].codigo;
+  const inp = document.getElementById('msCod'); if(inp) inp.value = cod;
+  _msDatalist(); _msAbrir(rb, cod);
+}
+function _msAbrirDoCampo(){
+  const inp = document.getElementById('msCod'); const cod = _msNormCod(inp ? inp.value : '');
+  if(!cod){ showToast('Digite o código da peça', true); return; }
+  _msAbrir(MS.robo, cod);
+}
+async function _msAbrir(rb, cod, primeira){
+  cod = _msNormCod(cod);
+  if(MS.salvarT) await _msGravarAgora();
+  MS.robo = rb; MS.cod = cod; MS.selPrim = -1; MS.selPonto = -1; MS.fotoMudou = false;
+  const reg = cod ? MS.lista[_msK(rb, cod)] : null;
+  MS.peca = cod ? _msNormPeca(reg && reg.dados) : null;
+  MS.foto = '';
+  const inp = document.getElementById('msCod'); if(inp && _msNormCod(inp.value) !== cod) inp.value = cod;
+  _msStatus(reg ? ('Atualizado ' + _msQuando(reg.atualizado_em)) : (cod ? 'Peça nova (ainda sem mapa)' : ''), '');
+  _msChips(); _msEdRender(); _msListaRender(); _msInfo(-1);
+  if(reg && (MS.peca.fotoPlana || MS.edit)) MS.foto = await _msLerFoto(rb, cod);
+  if(MS.robo !== rb || MS.cod !== cod) return;     // trocou de peça enquanto a foto vinha
+  _msEdRender();
+  await _msGarantir3D();
+  _msCenaTudo(true);
+  if(!primeira && reg && !MS.peca.pontos.length && !MS.edit) showToast('Peça sem soldas marcadas ainda');
+}
+function _msQuando(iso){ try{ return new Date(iso).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}); }catch(e){ return ''; } }
+
+/* ---------- Painel de edição ---------- */
+function _msToggleEdit(){
+  if(!isAdmin) return;
+  MS.edit = !MS.edit;
+  const b = document.getElementById('msBtnEdit');
+  if(b){ b.classList.toggle('on', MS.edit); b.textContent = MS.edit ? '✅ Concluir edição' : '✏️ Editar'; }
+  if(!MS.edit){ MS.selPrim = -1; if(MS.salvarT) _msGravarAgora(); }
+  if(MS.edit && !MS.peca){
+    const cod = _msNormCod((document.getElementById('msCod') || {}).value);
+    if(cod){ _msAbrir(MS.robo, cod); return; }
+    showToast('Digite o código da peça primeiro', true);
+  }
+  if(MS.edit && MS.peca && !MS.foto && MS.lista[_msK(MS.robo, MS.cod)]){
+    _msLerFoto(MS.robo, MS.cod).then(f => { if(f && !MS.foto){ MS.foto = f; _msEdRender(); } });
+  }
+  _msEdRender(); _msListaRender(); _msSelPrimSync(); _msDicaSync();
+}
+function _msEdRender(){
+  const el = document.getElementById('msEd'); if(!el) return;
+  if(!MS.edit || !MS.peca){ el.innerHTML = ''; _msDicaSync(); return; }
+  const P = MS.peca, pr = MS.selPrim >= 0 ? P.modelo[MS.selPrim] : null;
+  const temFoto = !!MS.foto;
+  let h = `<div class="ms-ed">
+    <div class="ms-ed-l"><span class="ms-ed-t">1 · Foto</span>
+      ${temFoto ? `<img class="ms-thumb" src="${MS.foto}" alt="Foto da peça" onclick="openLightbox(MS.foto)">` : ''}
+      <button type="button" class="ms-btn sm" onclick="document.getElementById('msFotoInp').click()">📷 ${temFoto ? 'Trocar foto' : 'Enviar foto'}</button>
+      <button type="button" class="ms-btn sm" onclick="_msFotoCatalogo()" title="Usa a foto que já está no Catálogo de Peças">🗂 Foto do Catálogo</button>
+      <input type="file" id="msFotoInp" accept="image/*" style="display:none" onchange="_msFotoArquivo(this.files[0]);this.value=''">
+      <span class="ms-ed-sep"></span>
+      <button type="button" class="ms-btn sm ${temFoto ? 'pri' : ''}" id="msBtnIA" onclick="_msGerarIA()" ${temFoto ? '' : 'disabled'}>🤖 Gerar esboço com IA</button>
+      <button type="button" class="ms-btn sm ${P.fotoPlana ? 'on' : ''}" onclick="_msFotoPlana()" ${temFoto ? '' : 'disabled'} title="A foto vira uma placa no 3D e você marca as soldas em cima dela">🖼 Foto plana${P.fotoPlana ? ': ligada' : ''}</button>
+      ${P.fotoPlana ? `<span class="ms-grp">lado <input class="ms-num" type="number" min="50" step="50" value="${_msR1(P.fotoLado)}" onchange="_msFotoLado(this.value)"> mm</span>` : ''}
+    </div>
+    <div class="ms-ed-l"><span class="ms-ed-t">2 · Clique</span>
+      <button type="button" class="ms-btn sm ${MS.ferr === 'solda' ? 'on' : ''}" onclick="_msFerr('solda')">🎯 Marcar soldas</button>
+      <button type="button" class="ms-btn sm ${MS.ferr === 'esboco' ? 'on' : ''}" onclick="_msFerr('esboco')">🧩 Ajustar esboço</button>
+      <span class="ms-ed-sep"></span>
+      <button type="button" class="ms-btn sm" onclick="_msAddPrim('chapa')">+ Chapa</button>
+      <button type="button" class="ms-btn sm" onclick="_msAddPrim('bloco')">+ Bloco</button>
+      <button type="button" class="ms-btn sm" onclick="_msAddPrim('cil')">+ Cilindro</button>
+      <button type="button" class="ms-btn sm" onclick="_msAddPrim('dobra')">+ Dobra</button>
+      <span class="ms-ed-sep"></span>
+      <button type="button" class="ms-btn sm red" onclick="_msLimparEsboco()" ${P.modelo.length ? '' : 'disabled'}>Limpar esboço</button>
+      <button type="button" class="ms-btn sm red" onclick="_msApagarPeca()" ${MS.lista[_msK(MS.robo, MS.cod)] ? '' : 'disabled'}>🗑 Apagar peça</button>
+    </div>`;
+  if(pr){
+    const nm = {chapa: 'Chapa', bloco: 'Bloco', cil: 'Cilindro', dobra: 'Dobra'}[pr.t];
+    const tl = pr.t === 'cil' ? ['Ø', 'alt', 'Ø'] : pr.t === 'dobra' ? ['comp', 'aba1', 'aba2'] : ['X', 'Y', 'Z'];
+    const f = (grupo, i, v, rot) => `<input class="ms-num" type="number" step="${rot ? 5 : 1}" value="${_msR1(v)}" title="${rot ? 'Rotação ' : grupo === 's' ? 'Tamanho ' : 'Posição '}${'XYZ'[i]}" onchange="_msPrimSet('${grupo}',${i},this.value)">`;
+    const modo = MS.gl && MS.gl.tc ? MS.gl.tc.mode : 'translate';
+    h += `<div class="ms-ed-l"><span class="ms-ed-t">${nm} ${MS.selPrim + 1}</span>
+      <button type="button" class="ms-btn sm ${modo === 'translate' ? 'on' : ''}" onclick="_msTcModo('translate')">✥ Mover</button>
+      <button type="button" class="ms-btn sm ${modo === 'rotate' ? 'on' : ''}" onclick="_msTcModo('rotate')">⟳ Girar</button>
+      <button type="button" class="ms-btn sm ${modo === 'scale' ? 'on' : ''}" onclick="_msTcModo('scale')">⇲ Tamanho</button>
+      <span class="ms-ed-sep"></span>
+      <span class="ms-grp">pos ${f('p', 0, pr.p[0])}${f('p', 1, pr.p[1])}${f('p', 2, pr.p[2])}</span>
+      <span class="ms-grp">tam ${tl.map((t, i) => (pr.t === 'cil' && i === 2) ? '' : `<span title="${t}">${f('s', i, pr.s[i])}</span>`).join('')}</span>
+      <span class="ms-grp">giro° ${f('r', 0, pr.r[0], 1)}${f('r', 1, pr.r[1], 1)}${f('r', 2, pr.r[2], 1)}</span>
+      ${pr.t === 'dobra' ? `<span class="ms-grp">esp ${`<input class="ms-num" type="number" step="0.5" value="${_msR1(pr.e)}" onchange="_msPrimSet('e',0,this.value)">`} ang ${`<input class="ms-num" type="number" step="5" value="${_msR1(pr.a)}" onchange="_msPrimSet('a',0,this.value)">`}</span>` : ''}
+      <button type="button" class="ms-btn sm" onclick="_msDupPrim()">⧉ Duplicar</button>
+      <button type="button" class="ms-btn sm red" onclick="_msDelPrim()">✕ Apagar</button>
+    </div>`;
+  }
+  h += '</div>';
+  el.innerHTML = h;
+  _msDicaSync();
+}
+function _msDicaSync(){
+  const d = document.getElementById('msDica'), v = document.getElementById('msView'); if(!d || !v) return;
+  v.classList.toggle('solda', MS.edit && MS.ferr === 'solda');
+  if(!MS.edit || !MS.peca){ d.style.display = 'none'; return; }
+  const semBase = !MS.peca.modelo.length && !(MS.peca.fotoPlana && MS.foto);
+  d.textContent = semBase ? 'Monte o esboço (IA, foto plana ou + Chapa/Bloco) para marcar as soldas'
+    : MS.ferr === 'solda' ? 'Clique na peça para criar a solda ' + (MS.peca.pontos.length + 1) : 'Clique numa parte do esboço para ajustar';
+  d.style.display = '';
+}
+function _msFerr(f){ MS.ferr = f; if(f === 'solda'){ MS.selPrim = -1; _msSelPrimSync(); } _msEdRender(); }
+
+/* ---------- Foto ---------- */
+function _msFotoArquivo(file){
+  if(!file || !/^image\//.test(file.type || '') || !MS.peca) return;
+  _catComprimir(file, url => {
+    if(!url){ showToast('Não consegui ler essa imagem', true); return; }
+    MS.foto = url; MS.fotoMudou = true; _msEdRender(); _msMontarFoto(); _msSalvar();
+    showToast('Foto carregada ✓ — agora gere o esboço com IA ou use Foto plana');
+  });
+}
+async function _msFotoCatalogo(){
+  if(!MS.peca) return;
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/pecas_fotos?codigo=ilike.' + encodeURIComponent(MS.cod) + '&select=foto', {headers: HEADERS_SB, signal: AbortSignal.timeout(25000)});
+    const l = r.ok ? await r.json() : [];
+    const f = l && l[0] && l[0].foto;
+    if(!f){ showToast('A peça ' + MS.cod + ' não tem foto no Catálogo', true); return; }
+    MS.foto = f; MS.fotoMudou = true; _msEdRender(); _msMontarFoto(); _msSalvar(); showToast('Foto do Catálogo carregada ✓');
+  }catch(e){ showToast('Não consegui ler o Catálogo agora', true); }
+}
+function _msFotoPlana(){
+  if(!MS.peca || !MS.foto) return;
+  MS.peca.fotoPlana = !MS.peca.fotoPlana; _msEdRender(); _msMontarFoto(); _msRefazerRobo(); _msEnquadrar(); _msSalvar();
+}
+function _msFotoLado(v){ v = parseFloat(v); if(!(v > 10)) return; MS.peca.fotoLado = Math.min(5000, v); _msMontarFoto(); _msRefazerRobo(); _msEnquadrar(); _msSalvar(); }
+
+async function _msGerarIA(){
+  if(!MS.peca || !MS.foto) return;
+  if(MS.peca.modelo.length && !confirm('Trocar o esboço atual pelo que a IA gerar? (as soldas marcadas continuam)')) return;
+  const b = document.getElementById('msBtnIA'); if(b){ b.disabled = true; b.textContent = '⏳ Gerando…'; }
+  try{
+    const [cab, b64] = MS.foto.split(',');
+    const mime = (cab.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+    let res, d;
+    for(let t = 1; t <= 3; t++){
+      res = await fetch(SUPABASE_URL + '/functions/v1/esboco-3d', {method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'apikey': SUPABASE_KEY},
+        body: JSON.stringify({imagemBase64: b64, imagemMime: mime}), signal: AbortSignal.timeout(90000)});
+      d = await res.json().catch(() => ({}));
+      if(res.ok || !(res.status === 429 || res.status === 503) || t === 3) break;
+      if(b) b.textContent = '⏳ IA ocupada, tentando de novo…';
+      await new Promise(r => setTimeout(r, 5000));
+    }
+    if(!res.ok || !Array.isArray(d.primitivas)) throw new Error(d.error || ('http ' + res.status));
+    MS.peca.modelo = _msNormPeca({modelo: d.primitivas}).modelo;
+    _msCentralizarModelo();
+    MS.selPrim = -1; MS.ferr = 'esboco';
+    _msCenaTudo(true); _msEdRender(); _msSalvar();
+    showToast('Esboço gerado ✓ ' + (d.nome ? '(' + d.nome + ') ' : '') + '— ajuste o que precisar');
+  }catch(e){
+    showToast('A IA não conseguiu montar o esboço: ' + String(e.message || e).slice(0, 90), true);
+  }
+  _msEdRender();
+}
+// põe a peça apoiada no chão (y=0) e centralizada em X/Z
+function _msCentralizarModelo(){
+  if(!MS.lib || !MS.peca.modelo.length) return;
+  const T = MS.lib.THREE, g = new T.Group();
+  MS.peca.modelo.forEach(p => g.add(_msMeshPrim(p, null)));
+  g.updateMatrixWorld(true);
+  const bb = new T.Box3().setFromObject(g), c = bb.getCenter(new T.Vector3());
+  const dx = -c.x, dy = -bb.min.y, dz = -c.z;
+  MS.peca.modelo.forEach(p => { p.p = [_msR1(p.p[0] + dx), _msR1(p.p[1] + dy), _msR1(p.p[2] + dz)]; });
+  _msDisp(g);
+}
+
+/* ---------- Edição do esboço ---------- */
+function _msBaseSize(){
+  if(!MS.gl) return 400;
+  const bb = _msBoxPeca(); if(bb.isEmpty()) return 400;
+  const s = bb.getSize(new MS.lib.THREE.Vector3()); return Math.max(150, Math.max(s.x, s.y, s.z));
+}
+function _msAddPrim(t){
+  if(!MS.peca) return;
+  const S = _msBaseSize();
+  const novo = t === 'chapa' ? {t, s: [S * .6, 3, S * .4], p: [0, 1.5, 0], r: [0, 0, 0]}
+    : t === 'bloco' ? {t, s: [S * .25, S * .25, S * .25], p: [0, S * .125, 0], r: [0, 0, 0]}
+    : t === 'cil' ? {t, s: [S * .12, S * .3, S * .12], p: [0, S * .15, 0], r: [0, 0, 0]}
+    : {t, s: [S * .5, S * .3, S * .25], p: [0, 0, 0], r: [0, 0, 0], e: 3, a: 90};
+  novo.s = novo.s.map(_msR1); novo.p = novo.p.map(_msR1);
+  if(MS.peca.modelo.length && t !== 'chapa'){
+    const bb = _msBoxPeca(); if(!bb.isEmpty()) novo.p[1] = _msR1(bb.max.y + (t === 'dobra' ? 0 : novo.s[1] / 2));
+  }
+  MS.peca.modelo.push(novo); MS.selPrim = MS.peca.modelo.length - 1; MS.ferr = 'esboco';
+  _msMontarModelo(); _msRefazerRobo(); _msEdRender(); _msSelPrimSync(); _msSalvar();
+  if(MS.peca.modelo.length === 1) _msEnquadrar();
+}
+function _msPrimSet(g, i, v){
+  const p = MS.peca && MS.peca.modelo[MS.selPrim]; v = parseFloat(String(v).replace(',', '.'));
+  if(!p || !Number.isFinite(v)) return;
+  if(g === 'e') p.e = Math.max(0.5, v);
+  else if(g === 'a') p.a = Math.min(170, Math.max(10, v));
+  else if(g === 's'){ p.s[i] = Math.max(0.5, Math.abs(v)); if(p.t === 'cil' && i === 0) p.s[2] = p.s[0]; }
+  else p[g][i] = v;
+  _msMontarModelo(); _msSelPrimSync(); _msRefazerRobo(); _msSalvar();
+}
+function _msDupPrim(){
+  const p = MS.peca && MS.peca.modelo[MS.selPrim]; if(!p) return;
+  const c = JSON.parse(JSON.stringify(p)); c.p[0] = _msR1(c.p[0] + Math.max(20, c.s[0] * .5));
+  MS.peca.modelo.push(c); MS.selPrim = MS.peca.modelo.length - 1;
+  _msMontarModelo(); _msSelPrimSync(); _msRefazerRobo(); _msEdRender(); _msSalvar();
+}
+function _msDelPrim(){
+  if(!MS.peca || MS.selPrim < 0) return;
+  if(!confirm('Apagar esta parte do esboço?')) return;
+  MS.peca.modelo.splice(MS.selPrim, 1); MS.selPrim = -1;
+  _msMontarModelo(); _msSelPrimSync(); _msRefazerRobo(); _msEdRender(); _msSalvar();
+}
+function _msLimparEsboco(){
+  if(!MS.peca || !MS.peca.modelo.length) return;
+  if(!confirm('Apagar o esboço inteiro? (as soldas marcadas continuam)')) return;
+  MS.peca.modelo = []; MS.selPrim = -1;
+  _msMontarModelo(); _msSelPrimSync(); _msRefazerRobo(); _msEdRender(); _msSalvar();
+}
+async function _msApagarPeca(){
+  const reg = MS.lista[_msK(MS.robo, MS.cod)]; if(!reg) return;
+  if(!confirm(`Apagar o mapa de soldas da peça ${MS.cod} do robô ${MS.robo}? (esboço, foto e todas as soldas — não tem como desfazer; faça um Backup antes se quiser guardar)`)) return;
+  clearTimeout(MS.salvarT); MS.salvarT = null;
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?robo=eq.' + encodeURIComponent(MS.robo) + '&codigo=eq.' + encodeURIComponent(MS.cod), {method: 'DELETE', headers: HEADERS_SB, signal: AbortSignal.timeout(15000)});
+    if(!r.ok) throw new Error('http ' + r.status);
+    delete MS.lista[_msK(MS.robo, MS.cod)];
+    showToast('Mapa da peça ' + MS.cod + ' apagado');
+    _msAbrir(MS.robo, MS.cod);
+  }catch(e){ showToast('Não consegui apagar agora — tente de novo', true); }
+}
+
+/* ---------- Lista de soldas ---------- */
+function _msListaRender(){
+  const el = document.getElementById('msLista'), q = document.getElementById('msQtd'); if(!el) return;
+  const P = MS.peca, pts = P ? P.pontos : [];
+  if(q) q.textContent = pts.length;
+  if(!P){ el.innerHTML = '<div class="ms-vazio">Escolha o robô e o código da peça.</div>'; return; }
+  if(!pts.length){
+    el.innerHTML = `<div class="ms-vazio">${MS.edit ? 'Use 🎯 <b>Marcar soldas</b> e clique na peça, na ordem da trajetória do robô: a 1ª solda, a 2ª, a 3ª…' : 'Nenhuma solda marcada nesta peça.' + (isAdmin ? '<br>Clique em ✏️ Editar para cadastrar.' : '')}</div>`;
+    return;
+  }
+  el.innerHTML = pts.map((p, i) => MS.edit
+    ? `<div class="ms-row ${i === MS.selPonto ? 'sel' : ''}" id="msRow${i}" draggable="true" data-i="${i}"
+        ondragstart="_msDragIni(event,${i})" ondragover="_msDragSobre(event,${i})" ondragleave="this.classList.remove('alvo')" ondrop="_msDragSoltar(event,${i})" ondragend="_msDragFim()"
+        onclick="if(event.target.tagName!=='INPUT'&&event.target.tagName!=='BUTTON')_msIrPonto(${i})">
+        <span class="ms-hd" title="Arraste para mudar a ordem">⠿</span><span class="ms-n">${i + 1}</span>
+        <input class="ms-in" value="${esc(p.obs)}" placeholder="Observação" onchange="_msObs(${i},this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}">
+        <button type="button" class="ms-mini" onclick="_msMover(${i},-1)" ${i ? '' : 'disabled'} title="Subir">▲</button>
+        <button type="button" class="ms-mini" onclick="_msMover(${i},1)" ${i < pts.length - 1 ? '' : 'disabled'} title="Descer">▼</button>
+        <button type="button" class="ms-mini red" onclick="_msDelPonto(${i})" title="Apagar a solda">✕</button></div>`
+    : `<div class="ms-row ${i === MS.selPonto ? 'sel' : ''}" id="msRow${i}" onclick="_msIrPonto(${i})">
+        <span class="ms-n">${i + 1}</span><span class="ms-obs ${p.obs ? '' : 'vz'}">${p.obs ? esc(p.obs) : 'sem observação'}</span></div>`).join('');
+}
+// rola só a lista lateral (nunca a página — evita o "scroll subindo sozinho")
+function _msRolarLista(i){
+  const ls = document.getElementById('msLista'), r = document.getElementById('msRow' + i); if(!ls || !r) return;
+  const top = r.offsetTop - ls.offsetTop, bot = top + r.offsetHeight;
+  if(top < ls.scrollTop) ls.scrollTop = top - 4;
+  else if(bot > ls.scrollTop + ls.clientHeight) ls.scrollTop = bot - ls.clientHeight + 4;
+}
+function _msMarcarLinha(i, cls){
+  document.querySelectorAll('#msLista .ms-row.' + cls).forEach(e => e.classList.remove(cls));
+  const r = document.getElementById('msRow' + i); if(r){ r.classList.add(cls); _msRolarLista(i); }
+}
+function _msObs(i, v){ const p = MS.peca && MS.peca.pontos[i]; if(!p) return; p.obs = String(v || '').trim().slice(0, 200); _msSalvar(); if(MS.selPonto === i) _msInfo(i); }
+function _msDelPonto(i){
+  if(!MS.peca || !MS.peca.pontos[i]) return;
+  if(!confirm('Apagar a solda ' + (i + 1) + '? As seguintes são renumeradas.')) return;
+  MS.peca.pontos.splice(i, 1); MS.selPonto = -1; _msInfo(-1);
+  _msPontosMudaram();
+}
+function _msMover(i, d){
+  const a = MS.peca.pontos, j = i + d; if(j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]]; if(MS.selPonto === i) MS.selPonto = j; else if(MS.selPonto === j) MS.selPonto = i;
+  _msPontosMudaram();
+}
+function _msDragIni(ev, i){ MS.arrastando = i; ev.dataTransfer.effectAllowed = 'move'; try{ ev.dataTransfer.setData('text/plain', String(i)); }catch(e){} setTimeout(() => { const r = document.getElementById('msRow' + i); if(r) r.classList.add('drag'); }, 0); }
+function _msDragSobre(ev, i){ if(MS.arrastando < 0) return; ev.preventDefault(); ev.currentTarget.classList.add('alvo'); }
+function _msDragFim(){ MS.arrastando = -1; document.querySelectorAll('#msLista .drag,#msLista .alvo').forEach(e => e.classList.remove('drag', 'alvo')); }
+function _msDragSoltar(ev, j){
+  ev.preventDefault(); const i = MS.arrastando; _msDragFim(); if(i < 0 || i === j) return;
+  const a = MS.peca.pontos, [p] = a.splice(i, 1); a.splice(j, 0, p); MS.selPonto = j;
+  _msPontosMudaram();
+}
+function _msPontosMudaram(){
+  MS.peca.pontos.forEach((p, k) => { p.n = k + 1; });
+  const ls = document.getElementById('msLista'), st = ls ? ls.scrollTop : 0;
+  _msListaRender(); if(ls) ls.scrollTop = st;
+  _msMontarPontos(); _msRefazerRobo(); _msDicaSync(); _msSalvar();
+}
+function _msBuscar(v){
+  const n = parseInt(String(v || '').replace(/\D/g, ''));
+  if(!MS.peca || !n) return;
+  if(n < 1 || n > MS.peca.pontos.length){ showToast('Não existe a solda ' + n + ' nesta peça (vai até ' + MS.peca.pontos.length + ')', true); return; }
+  _msIrPonto(n - 1);
+}
+
+/* ═════════════════════ 3D ═════════════════════ */
+async function _msGarantir3D(){
+  if(MS.gl && MS.gl.r.domElement.isConnected) return true;
+  const box = document.getElementById('msView'); if(!box) return false;
+  if(!MS.lib){
+    try{
+      const [THREE, oc, tc] = await Promise.all([
+        import(MS_THREE + '/+esm'),
+        import(MS_THREE + '/examples/jsm/controls/OrbitControls.js/+esm'),
+        import(MS_THREE + '/examples/jsm/controls/TransformControls.js/+esm')]);
+      MS.lib = {THREE, OrbitControls: oc.OrbitControls, TransformControls: tc.TransformControls};
+    }catch(e){
+      const ld = document.getElementById('msLoad');
+      if(ld) ld.innerHTML = '<div>⚠️ Não consegui carregar o 3D (sem internet?).</div><button type="button" class="ms-btn" onclick="renderMapaSoldas(true)">Tentar de novo</button>';
+      return false;
+    }
+  }
+  if(!document.getElementById('msView')) return false;
+  if(MS.gl && MS.gl.r.domElement.isConnected) return true;
+  _msCriar3D(box);
+  return true;
+}
+function _msCriar3D(box){
+  const {THREE: T, OrbitControls, TransformControls} = MS.lib;
+  let r;
+  try{ r = new T.WebGLRenderer({antialias: true}); }
+  catch(e){ const ld = document.getElementById('msLoad'); if(ld) ld.innerHTML = '<div>⚠️ Este aparelho não conseguiu abrir o 3D (WebGL).</div>'; return; }
+  r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  r.setClearColor(0x080b0f, 1);
+  r.outputColorSpace = T.SRGBColorSpace;
+  box.insertBefore(r.domElement, box.firstChild);
+  const ld = document.getElementById('msLoad'); if(ld) ld.style.display = 'none';
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(42, 1, 2, 60000);
+  cam.position.set(900, 700, 1000);
+  const ctr = new OrbitControls(cam, r.domElement);
+  ctr.enableDamping = true; ctr.dampingFactor = .12; ctr.screenSpacePanning = true;
+  scene.add(new T.HemisphereLight(0xe6eeff, 0x1a2230, 1.25));
+  const sol = new T.DirectionalLight(0xffffff, 1.6); sol.position.set(1, 2.2, 1.4).multiplyScalar(1000); scene.add(sol);
+  const sol2 = new T.DirectionalLight(0x9fc4ff, .5); sol2.position.set(-1.5, 1, -1).multiplyScalar(1000); scene.add(sol2);
+  const G = {r, scene, cam, ctr, box, raf: 0, ult: performance.now(),
+    gChao: new T.Group(), gModelo: new T.Group(), gFoto: new T.Group(), gPontos: new T.Group(), gAmarra: new T.Group(), gRobo: new T.Group(),
+    robo: null, tl: null, t: 0, play: false, vel: 1, ativo: -1, voo: null, ir: null, flash: {}, texCache: {}, progT: 0, S: 400};
+  ['gChao', 'gModelo', 'gFoto', 'gAmarra', 'gPontos', 'gRobo'].forEach(k => scene.add(G[k]));
+  const tc = new TransformControls(cam, r.domElement);
+  tc.setSize(.85); tc.setSpace('local');
+  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value; if(!e.value) _msTcFim(); });
+  tc.addEventListener('objectChange', _msTcMudou);
+  scene.add(tc); G.tc = tc;
+  MS.gl = G;
+  const ro = new ResizeObserver(() => _msTamanho()); ro.observe(box); G.ro = ro;
+  _msTamanho();
+  // clique x arrasto: só conta clique se o dedo/mouse quase não andou
+  let ini = null;
+  r.domElement.addEventListener('pointerdown', e => { ini = {x: e.clientX, y: e.clientY, t: performance.now(), gizmo: tc.axis !== null && tc.object}; });
+  r.domElement.addEventListener('pointerup', e => {
+    if(!ini) return; const d = Math.hypot(e.clientX - ini.x, e.clientY - ini.y), dt = performance.now() - ini.t, gz = ini.gizmo; ini = null;
+    if(d < 7 && dt < 700 && !gz) _msClique(e);
+  });
+  r.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  G.raf = requestAnimationFrame(_msLoop);
+}
+function _msTamanho(){
+  const G = MS.gl; if(!G) return;
+  const w = Math.max(50, G.box.clientWidth), h = Math.max(50, G.box.clientHeight);
+  G.r.setSize(w, h, false); G.cam.aspect = w / h; G.cam.updateProjectionMatrix();
+}
+function _msDisp(o){
+  o.traverse(c => {
+    if(c.geometry) c.geometry.dispose();
+    if(c.material){ (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => { if(m.map && !m.map.userData.cache) m.map.dispose(); m.dispose(); }); }
+  });
+}
+function _msLimparGrupo(g){ while(g.children.length){ const c = g.children[0]; g.remove(c); _msDisp(c); } }
+function _msDestruir3D(){
+  const G = MS.gl; if(!G) return;
+  cancelAnimationFrame(G.raf);
+  try{ G.ro.disconnect(); }catch(e){}
+  try{ G.tc.detach(); G.tc.dispose(); }catch(e){}
+  try{ G.ctr.dispose(); }catch(e){}
+  ['gChao', 'gModelo', 'gFoto', 'gPontos', 'gAmarra', 'gRobo'].forEach(k => _msLimparGrupo(G[k]));
+  Object.values(G.texCache).forEach(t => t.dispose());
+  try{ G.r.dispose(); G.r.forceContextLoss(); }catch(e){}
+  if(G.r.domElement.parentNode) G.r.domElement.parentNode.removeChild(G.r.domElement);
+  MS.gl = null;
+}
+
+/* ---------- Montagem da cena ---------- */
+function _msCenaTudo(enquadrar){
+  if(!MS.gl) return;
+  MS.gl.tc.detach();
+  _msMontarModelo(); _msMontarFoto(); _msMontarPontos(); _msRefazerRobo();
+  if(enquadrar) _msEnquadrar(true);
+  _msDicaSync(); _msCtlSync();
+}
+function _msMatPeca(sel){
+  const T = MS.lib.THREE;
+  return new T.MeshStandardMaterial({color: sel ? 0x7fd8ad : 0x9eabbb, metalness: .45, roughness: .48, emissive: sel ? 0x0b3d26 : 0x000000});
+}
+// monta a malha de 1 primitiva (o Group de fora carrega posição/rotação; o de dentro a forma)
+function _msMeshPrim(p, mat){
+  const T = MS.lib.THREE, m = mat || _msMatPeca(false), g = new T.Group();
+  const [sx, sy, sz] = p.s;
+  if(p.t === 'cil'){
+    const c = new T.Mesh(new T.CylinderGeometry(sx / 2, sx / 2, sy, 28), m); g.add(c);
+  }else if(p.t === 'dobra'){
+    const e = p.e || 3, a = (p.a || 90) * Math.PI / 180;
+    const aba1 = new T.Mesh(new T.BoxGeometry(sx, e, sy), m); aba1.position.set(0, e / 2, sy / 2); g.add(aba1);
+    const piv = new T.Group(); piv.rotation.x = -a;
+    const aba2 = new T.Mesh(new T.BoxGeometry(sx, e, sz), m); aba2.position.set(0, -e / 2, sz / 2); piv.add(aba2); g.add(piv);
+  }else{
+    g.add(new T.Mesh(new T.BoxGeometry(sx, sy, sz), m));
+  }
+  g.position.set(p.p[0], p.p[1], p.p[2]);
+  g.rotation.set(p.r[0] * Math.PI / 180, p.r[1] * Math.PI / 180, p.r[2] * Math.PI / 180);
+  return g;
+}
+function _msMontarModelo(){
+  const G = MS.gl; if(!G) return;
+  const tcObj = G.tc.object; G.tc.detach();
+  _msLimparGrupo(G.gModelo);
+  if(!MS.peca) return;
+  MS.peca.modelo.forEach((p, i) => {
+    const g = _msMeshPrim(p, _msMatPeca(i === MS.selPrim));
+    g.userData.pi = i; g.traverse(c => { c.userData.pi = i; });
+    G.gModelo.add(g);
+  });
+  G.gModelo.updateMatrixWorld(true);
+  if(tcObj) _msSelPrimSync();
+  _msChao();
+}
+function _msMontarFoto(){
+  const G = MS.gl; if(!G) return;
+  _msLimparGrupo(G.gFoto);
+  if(!MS.peca || !MS.peca.fotoPlana || !MS.foto){ _msChao(); return; }
+  const T = MS.lib.THREE, img = new Image();
+  img.onload = () => {
+    if(!MS.gl || !MS.peca || !MS.peca.fotoPlana) return;
+    const L = MS.peca.fotoLado || 600, asp = img.width / img.height;
+    const w = asp >= 1 ? L : L * asp, h = asp >= 1 ? L / asp : L;
+    const tex = new T.Texture(img); tex.colorSpace = T.SRGBColorSpace; tex.needsUpdate = true;
+    const pl = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({map: tex, side: T.DoubleSide}));
+    pl.rotation.x = -Math.PI / 2; pl.position.y = .6; pl.userData.foto = true;
+    _msLimparGrupo(MS.gl.gFoto); MS.gl.gFoto.add(pl); MS.gl.gFoto.updateMatrixWorld(true);
+    _msChao(); _msRefazerRobo(); _msDicaSync();
+    if(!MS.peca.modelo.length && !MS.peca.pontos.length) _msEnquadrar(true);
+  };
+  img.src = MS.foto;
+}
+function _msBoxPeca(){
+  const T = MS.lib.THREE, bb = new T.Box3();
+  if(!MS.gl) return bb;
+  bb.expandByObject(MS.gl.gModelo); bb.expandByObject(MS.gl.gFoto);
+  (MS.peca ? MS.peca.pontos : []).forEach(p => bb.expandByPoint(new T.Vector3(p.x, p.y, p.z)));
+  return bb;
+}
+function _msChao(){
+  const G = MS.gl; if(!G) return;
+  const T = MS.lib.THREE, bb = _msBoxPeca();
+  const S = bb.isEmpty() ? 400 : Math.max(150, ...bb.getSize(new T.Vector3()).toArray());
+  G.S = S;
+  _msLimparGrupo(G.gChao);
+  const passo = Math.pow(10, Math.floor(Math.log10(S / 4))) * (S / 4 / Math.pow(10, Math.floor(Math.log10(S / 4))) >= 5 ? 5 : 1);
+  const lado = Math.ceil(S * 5 / passo) * passo;
+  const grid = new T.GridHelper(lado, Math.round(lado / passo), 0x2a3646, 0x151c26);
+  const c = bb.isEmpty() ? new T.Vector3() : bb.getCenter(new T.Vector3());
+  grid.position.set(c.x, (Number.isFinite(G.piso) ? G.piso : Math.min(0, bb.isEmpty() ? 0 : bb.min.y)) - .5, c.z);
+  G.gChao.add(grid);
+}
+
+/* ---------- Pontos (esfera + número que sempre olha para a câmera) ---------- */
+function _msTexNum(n, est){
+  const G = MS.gl, k = n + '|' + est; if(G.texCache[k]) return G.texCache[k];
+  const T = MS.lib.THREE, cv = document.createElement('canvas'), W = 160, H = 96; cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const cor = est === 'sel' ? ['#ffd400', '#1a1400'] : est === 'at' ? ['#00e87a', '#04120a'] : ['#0b0f15', '#ffffff'];
+  const txt = String(n); g.font = '900 60px Montserrat, Arial, sans-serif';
+  const tw = Math.min(W - 8, g.measureText(txt).width + 34), x0 = (W - tw) / 2;
+  g.fillStyle = cor[0]; g.strokeStyle = est ? cor[0] : '#ff6a3d'; g.lineWidth = 6;
+  g.beginPath(); if(g.roundRect) g.roundRect(x0, 8, tw, H - 16, 22); else g.rect(x0, 8, tw, H - 16); g.fill(); g.stroke();
+  g.fillStyle = cor[1]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, W / 2, H / 2 + 3);
+  const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.userData.cache = true; t.anisotropy = 4;
+  G.texCache[k] = t; return t;
+}
+function _msMontarPontos(){
+  const G = MS.gl; if(!G) return;
+  _msLimparGrupo(G.gPontos); _msLimparGrupo(G.gAmarra);
+  if(!MS.peca) return;
+  const T = MS.lib.THREE, pts = MS.peca.pontos;
+  _msChao();
+  const R = Math.max(2.5, G.S * .011);
+  const geo = new T.SphereGeometry(R, 18, 14);
+  pts.forEach((p, i) => {
+    const m = new T.Mesh(geo, new T.MeshStandardMaterial({color: 0xff5b2e, emissive: 0x5a1500, metalness: .2, roughness: .4}));
+    m.position.set(p.x, p.y, p.z); m.userData.pt = i; G.gPontos.add(m);
+    const sp = new T.Sprite(new T.SpriteMaterial({map: _msTexNum(i + 1, ''), sizeAttenuation: false, depthTest: false, transparent: true}));
+    sp.center.set(.5, -.25); sp.scale.set(.068, .041, 1); sp.position.copy(m.position); sp.renderOrder = 10; sp.userData.pt = i; sp.userData.lbl = true;
+    G.gPontos.add(sp);
+  });
+  // amarração: tubo fino na ordem da trajetória, com setinha no sentido
+  const rt = R * .22, mat = new T.MeshStandardMaterial({color: 0x00d5ff, emissive: 0x003a48, roughness: .5});
+  const up = new T.Vector3(0, 1, 0);
+  for(let i = 0; i < pts.length - 1; i++){
+    const a = new T.Vector3(pts[i].x, pts[i].y, pts[i].z), b = new T.Vector3(pts[i + 1].x, pts[i + 1].y, pts[i + 1].z);
+    const d = b.clone().sub(a), L = d.length(); if(L < .01) continue;
+    const q = new T.Quaternion().setFromUnitVectors(up, d.clone().normalize());
+    const tubo = new T.Mesh(new T.CylinderGeometry(rt, rt, L, 8), mat); tubo.position.copy(a).addScaledVector(d, .5); tubo.quaternion.copy(q); G.gAmarra.add(tubo);
+    const ah = Math.min(L * .4, R * 2.6), seta = new T.Mesh(new T.ConeGeometry(rt * 3.4, ah, 12), mat);
+    seta.position.copy(a).addScaledVector(d, .6); seta.quaternion.copy(q); G.gAmarra.add(seta);
+  }
+  G.flash = {}; G.ativo = -1;
+  _msPintarPontos();
+}
+function _msPintarPontos(){
+  const G = MS.gl; if(!G) return;
+  G.gPontos.children.forEach(o => {
+    const i = o.userData.pt, est = i === MS.selPonto ? 'sel' : i === G.ativo ? 'at' : '';
+    if(o.userData.lbl){ o.material.map = _msTexNum(i + 1, est); o.material.needsUpdate = true; o.scale.set(est ? .082 : .068, est ? .049 : .041, 1); }
+    else{
+      o.material.color.setHex(est === 'sel' ? 0xffd400 : est === 'at' ? 0x00e87a : 0xff5b2e);
+      o.material.emissive.setHex(est === 'sel' ? 0x5a4a00 : est === 'at' ? 0x00451f : 0x5a1500);
+      o.scale.setScalar(est ? 1.45 : 1);
+    }
+  });
+}
+
+/* ---------- Robô estilizado de 6 eixos ---------- */
+// Cadeia: raiz → j1 (gira em Y) → j2 ombro (Z) → j3 cotovelo (Z) → j4 punho (X) → j5 (Z) → j6 flange (X) → pinça.
+// Para trocar por um modelo real (MS_ROBO_GLB), basta pendurar as malhas do .glb nestas mesmas juntas.
+const MS_EIXO = ['y', 'z', 'z', 'x', 'z', 'x'];
+const MS_LIM = [[-Math.PI, Math.PI], [-1.9, 1.0], [-2.1, 1.3], [-Math.PI, Math.PI], [-2.2, 2.2], [-Math.PI, Math.PI]];
+const MS_HOME = [0, -.25, -.15, 0, -1.25, 0];
+function _msCriarRobo(marca, u){
+  const T = MS.lib.THREE;
+  const cor = marca === 'KUKA' ? 0xff6a00 : 0xf2c200;
+  const mC = new T.MeshStandardMaterial({color: cor, metalness: .25, roughness: .42});
+  const mE = new T.MeshStandardMaterial({color: 0x2b3038, metalness: .55, roughness: .45});
+  const mM = new T.MeshStandardMaterial({color: 0xc3ccd6, metalness: .85, roughness: .28});
+  const cil = (r, h, m) => new T.Mesh(new T.CylinderGeometry(r, r, h, 24), m);
+  const caixa = (x, y, z, m) => new T.Mesh(new T.BoxGeometry(x, y, z), m);
+  const L = {h0: .30 * u, hT: .16 * u, L1: .62 * u, L2: .60 * u, wL: .08 * u, tL: .2 * u};
+  const raiz = new T.Group();
+  const ped = cil(.17 * u, L.h0 - .04 * u, mE); ped.position.y = (L.h0 - .04 * u) / 2; raiz.add(ped);
+  const pe = cil(.22 * u, .04 * u, mE); pe.position.y = .02 * u; raiz.add(pe);
+  const j1 = new T.Group(); j1.position.y = L.h0; raiz.add(j1);
+  const torre = cil(.15 * u, L.hT, mC); torre.position.y = L.hT / 2; j1.add(torre);
+  const j2 = new T.Group(); j2.position.y = L.hT; j1.add(j2);
+  const omb = cil(.1 * u, .26 * u, mE); omb.rotation.x = Math.PI / 2; j2.add(omb);
+  const braco = caixa(.13 * u, L.L1, .11 * u, mC); braco.position.y = L.L1 / 2; j2.add(braco);
+  const j3 = new T.Group(); j3.position.y = L.L1; j2.add(j3);
+  const cot = cil(.085 * u, .22 * u, mE); cot.rotation.x = Math.PI / 2; j3.add(cot);
+  const ant = caixa(L.L2, .1 * u, .095 * u, mC); ant.position.x = L.L2 / 2; j3.add(ant);
+  const contra = caixa(.16 * u, .14 * u, .13 * u, mC); contra.position.x = -.1 * u; j3.add(contra);
+  const j4 = new T.Group(); j4.position.x = L.L2; j3.add(j4);
+  const pun = cil(.055 * u, .07 * u, mE); pun.rotation.z = Math.PI / 2; j4.add(pun);
+  const j5 = new T.Group(); j4.add(j5);
+  const pb = caixa(L.wL, .07 * u, .08 * u, mC); pb.position.x = L.wL / 2; j5.add(pb);
+  const j6 = new T.Group(); j6.position.x = L.wL; j5.add(j6);
+  const fl = cil(.045 * u, .02 * u, mM); fl.rotation.z = Math.PI / 2; j6.add(fl);
+  // pinça de solda: corpo + 2 braços que fecham na ponta
+  const corpo = caixa(.09 * u, .11 * u, .07 * u, mE); corpo.position.x = .055 * u; j6.add(corpo);
+  const garra = [];
+  [1, -1].forEach(sn => {
+    const piv = new T.Group(); piv.position.set(.1 * u, sn * .05 * u, 0); j6.add(piv);
+    const len = L.tL - .1 * u;
+    const br = caixa(len, .016 * u, .022 * u, mM); br.position.set(len / 2, -sn * .025 * u, 0); br.rotation.z = -sn * Math.atan2(.05 * u, len); piv.add(br);
+    const el = cil(.009 * u, .03 * u, mM); el.position.set(len, -sn * .05 * u + sn * .015 * u, 0); piv.add(el);
+    garra.push({piv, sn});
+  });
+  const ponta = new T.Object3D(); ponta.position.x = L.tL; j6.add(ponta);
+  return {raiz, j: [j1, j2, j3, j4, j5, j6], ponta, garra, L, marca};
+}
+function _msPose(R, q){
+  for(let k = 0; k < 6; k++){ const j = R.j[k]; j.rotation.set(0, 0, 0); j.rotation[MS_EIXO[k]] = q[k]; }
+  R.raiz.updateMatrixWorld(true);
+}
+function _msGarra(R, f){ R.garra.forEach(g => { g.piv.rotation.z = g.sn * f * .16; }); }
+// IK por CCD (não é a cinemática real do robô): 1º leva o punho para trás do ponto, depois aponta a pinça.
+function _msIK(R, alvo, dir, seed){
+  const T = MS.lib.THREE, q = seed.slice(), V = T.Vector3;
+  const wc = alvo.clone().addScaledVector(dir, R.L.wL + R.L.tL);
+  const jp = new V(), ef = new V(), ax = new V(), v1 = new V(), v2 = new V(), qw = new T.Quaternion();
+  const passo = (k, efObj, alvoP) => {
+    const j = R.j[k]; j.getWorldPosition(jp); efObj.getWorldPosition(ef);
+    ax.set(MS_EIXO[k] === 'x' ? 1 : 0, MS_EIXO[k] === 'y' ? 1 : 0, MS_EIXO[k] === 'z' ? 1 : 0).applyQuaternion(j.getWorldQuaternion(qw));
+    v1.subVectors(ef, jp); v2.subVectors(alvoP, jp);
+    v1.addScaledVector(ax, -v1.dot(ax)); v2.addScaledVector(ax, -v2.dot(ax));
+    if(v1.lengthSq() < 1e-6 || v2.lengthSq() < 1e-6) return;
+    const ang = Math.atan2(ax.dot(v1.clone().cross(v2)), v1.dot(v2));
+    q[k] = Math.min(MS_LIM[k][1], Math.max(MS_LIM[k][0], q[k] + ang));
+    j.rotation.set(0, 0, 0); j.rotation[MS_EIXO[k]] = q[k]; j.updateMatrixWorld(true);
+  };
+  _msPose(R, q);
+  for(let it = 0; it < 24; it++){ for(let k = 2; k >= 0; k--) passo(k, R.j[4], wc); }
+  for(let it = 0; it < 16; it++){ for(let k = 4; k >= 3; k--) passo(k, R.ponta, alvo); }
+  return q;
+}
+function _msRefazerRobo(){
+  const G = MS.gl; if(!G) return;
+  const T = MS.lib.THREE;
+  _msLimparGrupo(G.gRobo); G.robo = null;
+  const bb = _msBoxPeca(), vazio = bb.isEmpty();
+  const c = vazio ? new T.Vector3() : bb.getCenter(new T.Vector3());
+  const sz = vazio ? new T.Vector3(400, 100, 400) : bb.getSize(new T.Vector3());
+  const S = Math.max(150, sz.x, sz.y, sz.z);
+  const pts = MS.peca ? MS.peca.pontos : [];
+  // base ao lado da peça, ombro um pouco acima dela (a peça fica num dispositivo/mesa);
+  // tamanho do robô ajustado para alcançar todos os pontos
+  const topo = vazio ? 100 : bb.max.y, chao = vazio ? 0 : bb.min.y;
+  const bz = c.z; let bx = 0;
+  const alvos = pts.length ? pts.map(p => new T.Vector3(p.x, p.y, p.z))
+    : (vazio ? [new T.Vector3()] : [new T.Vector3(bb.min.x, topo, bb.min.z), new T.Vector3(bb.min.x, topo, bb.max.z), c.clone()]);
+  let u = S * .6;
+  for(let k = 0; k < 8; k++){
+    bx = (vazio ? 0 : bb.max.x) + .24 * u + Math.max(.04 * S, 25);   // pedestal (raio .22u) não encosta na peça
+    const omb = new T.Vector3(bx, topo + .1 * u, bz);
+    const mx = Math.max(...alvos.map(a => a.distanceTo(omb))) + .34 * u;
+    u = Math.max(S * .45, mx / (1.22 * .95));
+  }
+  const base = new T.Vector3(bx, topo + .1 * u - .46 * u, bz);
+  const R = _msCriarRobo(_msMarca(MS.robo), u);
+  R.raiz.position.copy(base);
+  R.raiz.rotation.y = Math.atan2(-(c.z - base.z), c.x - base.x);
+  G.gRobo.add(R.raiz); G.robo = R; G.u = u;
+  // mesa (dispositivo) embaixo da peça quando o robô fica mais baixo que ela
+  const piso = Math.min(base.y, chao);
+  G.piso = piso;
+  if(!vazio && chao - piso > 2){
+    const mesa = new T.Mesh(new T.BoxGeometry(sz.x * 1.08 + 20, chao - piso, sz.z * 1.08 + 20), new T.MeshStandardMaterial({color: 0x1f2630, metalness: .4, roughness: .7}));
+    mesa.position.set(c.x, (chao + piso) / 2 - .3, c.z); G.gRobo.add(mesa);
+  }
+  _msPose(R, MS_HOME); _msGarra(R, 0);
+  _msTimeline();
+  _msChao();
+}
+// trajetória: casa → (aproxima → desce → solda → sobe) em cada ponto → casa
+function _msTimeline(){
+  const G = MS.gl; if(!G || !G.robo) return;
+  const T = MS.lib.THREE, R = G.robo, pts = MS.peca ? MS.peca.pontos : [];
+  const segs = []; let q = MS_HOME.slice(), t = 0;
+  const add = (para, dur, tipo, i) => { segs.push({de: q, para, t0: t, dur, tipo, i}); t += dur; q = para; };
+  const gap = .08 * G.u;
+  pts.forEach((p, i) => {
+    const alvo = new T.Vector3(p.x, p.y, p.z);
+    const n = new T.Vector3(p.nx, p.ny, p.nz); if(n.lengthSq() < .01) n.set(0, 1, 0); n.normalize();
+    // pinça vem um pouco de cima mesmo em parede vertical (fica mais natural)
+    const dir = n.clone().add(new T.Vector3(0, .35, 0)).normalize();
+    const qa = _msIK(R, alvo.clone().addScaledVector(dir, gap), dir, q);
+    const qw = _msIK(R, alvo, dir, qa);
+    add(qa, i ? .75 : 1.1, 'mov', i); add(qw, .28, 'desce', i); add(qw, .55, 'solda', i); add(qa, .25, 'sobe', i);
+  });
+  add(MS_HOME.slice(), pts.length ? 1 : .01, 'mov', -1);
+  G.tl = {segs, T: t};
+  G.t = Math.min(G.t, t); if(!pts.length){ G.t = 0; G.play = false; }
+  _msAplicarT(G.t, true); _msCtlSync();
+}
+const _msSuave = f => f * f * (3 - 2 * f);
+function _msQ(seg, f){ const e = _msSuave(f); return seg.de.map((a, k) => a + (seg.para[k] - a) * e); }
+function _msAplicarT(t, quieto){
+  const G = MS.gl; if(!G || !G.tl || !G.robo) return;
+  const ss = G.tl.segs; let s = ss[ss.length - 1];
+  for(const x of ss){ if(t < x.t0 + x.dur){ s = x; break; } }
+  const f = Math.min(1, Math.max(0, (t - s.t0) / (s.dur || 1)));
+  _msPose(G.robo, _msQ(s, f));
+  _msGarra(G.robo, s.tipo === 'solda' ? Math.sin(Math.PI * Math.min(1, f * 1.15)) : 0);
+  const at = s.tipo === 'solda' || s.tipo === 'desce' ? s.i : (s.tipo === 'sobe' ? s.i : -1);
+  if(s.tipo === 'solda' && f < .9 && !(s.i in G.flash)) G.flash[s.i] = performance.now();
+  if(at !== G.ativo){
+    G.ativo = at; _msPintarPontos();
+    document.querySelectorAll('#msLista .ms-row.at').forEach(e => e.classList.remove('at'));
+    if(at >= 0 && !quieto) _msMarcarLinha(at, 'at');
+  }
+  const pos = document.getElementById('msPos');
+  if(pos){ const tx = at >= 0 ? `Solda ${at + 1}/${MS.peca.pontos.length}` : (MS.peca && MS.peca.pontos.length ? `${MS.peca.pontos.length} soldas` : '—'); if(pos.textContent !== tx) pos.textContent = tx; }
+}
+function _msQAtual(){ const R = MS.gl.robo; return R.j.map((j, k) => j.rotation[MS_EIXO[k]]); }
+
+/* ---------- Loop ---------- */
+function _msLoop(){
+  const G = MS.gl; if(!G) return;
+  if(!G.r.domElement.isConnected){ _msDestruir3D(); return; }
+  G.raf = requestAnimationFrame(_msLoop);
+  const agora = performance.now(), dt = Math.min(.5, (agora - G.ult) / 1000); G.ult = agora;   // tempo real (aparelho lento não atrasa a animação)
+  if(G.ir){
+    const f = Math.min(1, (agora - G.ir.t0) / G.ir.dur);
+    _msPose(G.robo, _msQ(G.ir, f)); _msGarra(G.robo, f > .8 ? Math.sin(Math.PI * (f - .8) / .2) : 0);
+    if(f >= 1){ G.t = G.ir.tFim; G.ir = null; _msAplicarT(G.t, true); _msProgSync(true); }
+  }else if(G.play && G.tl){
+    G.t += dt * G.vel;
+    if(G.t >= G.tl.T){ G.t = G.tl.T; G.play = false; _msCtlSync(); }
+    _msAplicarT(G.t); _msProgSync();
+  }
+  if(G.voo){
+    const f = _msSuave(Math.min(1, (agora - G.voo.t0) / G.voo.dur));
+    G.cam.position.lerpVectors(G.voo.c0, G.voo.c1, f); G.ctr.target.lerpVectors(G.voo.a0, G.voo.a1, f);
+    if(f >= 1) G.voo = null;
+  }
+  // piscar a solda que o robô está fazendo
+  for(const i in G.flash){
+    const dtf = agora - G.flash[i]; const m = G.gPontos.children.find(o => o.userData.pt === +i && !o.userData.lbl);
+    if(!m || dtf > 700){ delete G.flash[i]; if(m) _msPintarPontos(); continue; }
+    const on = Math.floor(dtf / 110) % 2 === 0;
+    m.material.emissive.setHex(on ? 0xffffff : 0x00451f); m.scale.setScalar(on ? 1.9 : 1.45);
+  }
+  G.ctr.update();
+  G.r.render(G.scene, G.cam);
+}
+function _msProgSync(forcar){
+  const G = MS.gl; if(!G || !G.tl) return;
+  const agora = performance.now(); if(!forcar && agora - G.progT < 90) return; G.progT = agora;
+  const el = document.getElementById('msProg'); if(el && document.activeElement !== el) el.value = G.tl.T ? Math.round(G.t / G.tl.T * 1000) : 0;
+}
+function _msCtlSync(){
+  const G = MS.gl, b = document.getElementById('msPlay'); if(!b) return;
+  b.textContent = G && G.play ? '⏸' : '▶';
+  _msProgSync(true);
+}
+function _msPlay(){
+  const G = MS.gl; if(!G || !G.tl) return;
+  if(!MS.peca || !MS.peca.pontos.length){ showToast('Marque as soldas primeiro', true); return; }
+  G.ir = null;
+  if(!G.play && G.t >= G.tl.T - .01) G.t = 0;
+  G.play = !G.play; _msCtlSync();
+}
+function _msInicio(){ const G = MS.gl; if(!G) return; G.play = false; G.ir = null; G.t = 0; _msAplicarT(0); _msCtlSync(); }
+function _msVel(v){ if(MS.gl) MS.gl.vel = parseFloat(v) || 1; }
+function _msProgMudou(v){ const G = MS.gl; if(!G || !G.tl) return; G.ir = null; G.t = (+v / 1000) * G.tl.T; _msAplicarT(G.t); }
+
+/* ---------- Câmera ---------- */
+function _msEnquadrar(suave){
+  const G = MS.gl; if(!G) return;
+  // enquadra a PEÇA (o robô pode ficar meio de fora); sem peça, mostra o robô
+  const T = MS.lib.THREE, bb = _msBoxPeca();
+  if(bb.isEmpty() && G.robo) bb.expandByObject(G.robo.raiz);
+  if(bb.isEmpty()) bb.set(new T.Vector3(-300, 0, -300), new T.Vector3(300, 300, 300));
+  const c = bb.getCenter(new T.Vector3()), raio = Math.max(80, bb.getSize(new T.Vector3()).length() / 2) * 1.25;
+  const dist = raio / Math.sin((G.cam.fov * Math.PI / 180) / 2) * (G.cam.aspect < 1 ? 1.25 / G.cam.aspect * .8 : 1.02);
+  const dir = new T.Vector3(-.55, .62, 1).normalize();
+  const c1 = c.clone().addScaledVector(dir, dist);
+  if(suave === true && !G.primeiraVez){ G.primeiraVez = true; G.cam.position.copy(c1); G.ctr.target.copy(c); return; }
+  G.voo = {t0: performance.now(), dur: 650, c0: G.cam.position.clone(), c1, a0: G.ctr.target.clone(), a1: c};
+}
+function _msVoarPonto(i){
+  const G = MS.gl, p = MS.peca.pontos[i]; if(!G || !p) return;
+  const T = MS.lib.THREE, alvo = new T.Vector3(p.x, p.y, p.z);
+  const dir = G.cam.position.clone().sub(G.ctr.target).normalize();
+  const dist = Math.max(G.S * 1.15, 220);
+  G.voo = {t0: performance.now(), dur: 700, c0: G.cam.position.clone(), c1: alvo.clone().addScaledVector(dir, dist), a0: G.ctr.target.clone(), a1: alvo};
+}
+// clicou na linha / buscou o número: câmera voa, ponto destaca e o robô vai até ele
+function _msIrPonto(i){
+  if(!MS.peca || !MS.peca.pontos[i]) return;
+  MS.selPonto = i; _msInfo(i); _msMarcarLinha(i, 'sel'); _msPintarPontos();
+  const G = MS.gl; if(!G || !G.tl) return;
+  _msVoarPonto(i);
+  const seg = G.tl.segs.find(s => s.tipo === 'solda' && s.i === i);
+  if(seg && G.robo){ G.play = false; _msCtlSync(); G.ir = {de: _msQAtual(), para: seg.para, t0: performance.now(), dur: 900, tFim: seg.t0}; }
+}
+function _msInfo(i){
+  const el = document.getElementById('msInfo'); if(!el) return;
+  const p = i >= 0 && MS.peca ? MS.peca.pontos[i] : null;
+  if(!p){ el.classList.remove('on'); el.innerHTML = ''; return; }
+  el.innerHTML = `<button type="button" class="x" onclick="_msDesel()" aria-label="Fechar">✕</button>
+    <b>Solda ${i + 1}</b> <span style="color:#7a8698">de ${MS.peca.pontos.length}</span><br>
+    Robô <b style="font-size:13px;color:#fff">${esc(MS.robo)}</b> · ${_msMarca(MS.robo)} · Peça <b style="font-size:13px;color:#fff">${esc(MS.cod)}</b><br>
+    <span style="color:${p.obs ? '#d8dde6' : '#5d6779'}">${p.obs ? esc(p.obs) : 'Sem observação'}</span>`;
+  el.classList.add('on');
+}
+function _msDesel(){ MS.selPonto = -1; _msInfo(-1); _msPintarPontos(); document.querySelectorAll('#msLista .ms-row.sel').forEach(e => e.classList.remove('sel')); }
+
+/* ---------- Clique no 3D ---------- */
+function _msClique(ev){
+  const G = MS.gl; if(!G || !MS.peca) return;
+  const T = MS.lib.THREE, rc = G.r.domElement.getBoundingClientRect();
+  const m = new T.Vector2(((ev.clientX - rc.left) / rc.width) * 2 - 1, -((ev.clientY - rc.top) / rc.height) * 2 + 1);
+  const ray = new T.Raycaster(); ray.setFromCamera(m, G.cam);
+  // 1) clicou numa solda existente?
+  const hp = ray.intersectObjects(G.gPontos.children.filter(o => !o.userData.lbl), false)[0]
+    || ray.intersectObjects(G.gPontos.children.filter(o => o.userData.lbl), false)[0];
+  if(hp){ const i = hp.object.userData.pt; MS.selPonto = i; _msInfo(i); _msMarcarLinha(i, 'sel'); _msPintarPontos(); return; }
+  if(MS.edit && MS.ferr === 'solda'){
+    const h = ray.intersectObjects([G.gModelo, G.gFoto], true)[0];
+    if(!h){ _msDesel(); return; }
+    const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new T.Vector3(0, 1, 0);
+    if(n.dot(ray.ray.direction) > 0) n.negate();
+    const p = h.point.clone().addScaledVector(n, .6);
+    MS.peca.pontos.push({n: MS.peca.pontos.length + 1, x: _msR1(p.x), y: _msR1(p.y), z: _msR1(p.z),
+      nx: Math.round(n.x * 1000) / 1000, ny: Math.round(n.y * 1000) / 1000, nz: Math.round(n.z * 1000) / 1000, obs: ''});
+    MS.selPonto = MS.peca.pontos.length - 1;
+    _msPontosMudaram(); _msInfo(MS.selPonto); _msMarcarLinha(MS.selPonto, 'sel'); _msPintarPontos();
+    return;
+  }
+  if(MS.edit && MS.ferr === 'esboco'){
+    const h = ray.intersectObject(G.gModelo, true)[0];
+    MS.selPrim = h ? h.object.userData.pi : -1;
+    _msMontarModelo(); _msSelPrimSync(); _msEdRender();
+    return;
+  }
+  _msDesel();
+}
+// TransformControls preso na parte selecionada do esboço
+function _msSelPrimSync(){
+  const G = MS.gl; if(!G) return;
+  const g = MS.edit && MS.selPrim >= 0 ? G.gModelo.children.find(o => o.userData.pi === MS.selPrim) : null;
+  if(g){ if(G.tc.object !== g) G.tc.attach(g); }
+  else G.tc.detach();
+  G.gModelo.children.forEach(o => {
+    const sel = o.userData.pi === MS.selPrim && MS.edit;
+    o.traverse(c => { if(c.material){ c.material.color.setHex(sel ? 0x7fd8ad : 0x9eabbb); c.material.emissive.setHex(sel ? 0x0b3d26 : 0); } });
+  });
+}
+function _msTcModo(m){ if(MS.gl){ MS.gl.tc.setMode(m); } _msEdRender(); }
+function _msTcMudou(){
+  const G = MS.gl, o = G && G.tc.object; if(!o || !MS.peca) return;
+  const p = MS.peca.modelo[o.userData.pi]; if(!p) return;
+  if(G.tc.mode === 'translate') p.p = o.position.toArray().map(_msR1);
+  if(G.tc.mode === 'rotate') p.r = [o.rotation.x, o.rotation.y, o.rotation.z].map(v => _msR1(v * 180 / Math.PI));
+}
+function _msTcFim(){
+  const G = MS.gl, o = G && G.tc.object; if(!o || !MS.peca) return;
+  const p = MS.peca.modelo[o.userData.pi]; if(!p) return;
+  if(G.tc.mode === 'scale'){
+    const k = o.scale.toArray().map(Math.abs);
+    p.s = p.s.map((v, i) => _msR1(Math.max(.5, v * k[i])));
+    if(p.t === 'cil'){ const d = p.s[0] !== p.s[2] && Math.abs(k[2] - 1) > Math.abs(k[0] - 1) ? p.s[2] : p.s[0]; p.s[0] = p.s[2] = d; }
+    o.scale.set(1, 1, 1);
+    _msMontarModelo();
+  }
+  _msSelPrimSync(); _msEdRender(); _msRefazerRobo(); _msSalvar();
+}
+
+/* ---------- Print (PNG) ---------- */
+function _msPrint(){
+  const G = MS.gl; if(!G){ showToast('O 3D ainda não abriu', true); return; }
+  G.r.render(G.scene, G.cam);
+  const cv = G.r.domElement, W = cv.width, H = cv.height, faixa = Math.round(Math.max(44, H * .07));
+  const out = document.createElement('canvas'); out.width = W; out.height = H + faixa;
+  const g = out.getContext('2d');
+  g.fillStyle = '#0b0f15'; g.fillRect(0, 0, W, faixa);
+  g.drawImage(cv, 0, faixa);
+  const sel = MS.selPonto >= 0 && MS.peca && MS.peca.pontos[MS.selPonto];
+  g.fillStyle = '#ffffff'; g.font = `800 ${Math.round(faixa * .42)}px Montserrat, Arial, sans-serif`; g.textBaseline = 'middle';
+  const tit = `Robô ${MS.robo} (${_msMarca(MS.robo)}) · Peça ${MS.cod}` + (sel ? ` · SOLDA ${MS.selPonto + 1}` : '') + (sel && sel.obs ? ` — ${sel.obs}` : '');
+  g.fillText(tit, Math.round(faixa * .35), faixa / 2);
+  g.fillStyle = '#7a8698'; g.font = `600 ${Math.round(faixa * .3)}px Arial, sans-serif`; g.textAlign = 'right';
+  g.fillText('Mapa de Soldas 3D · ' + new Date().toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}), W - Math.round(faixa * .35), faixa / 2);
+  const a = document.createElement('a');
+  a.href = out.toDataURL('image/png');
+  a.download = `soldas_robo${MS.robo}_peca${MS.cod}${sel ? '_solda' + (MS.selPonto + 1) : ''}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
+  showToast('Imagem salva ✓');
+}
+
+/* ---------- Backup / restaurar (JSON) ---------- */
+async function _msBackup(){
+  if(MS.salvarT) await _msGravarAgora();
+  try{
+    showToast('Preparando o backup…');
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?select=robo,codigo,dados,foto,atualizado_em&order=robo,codigo', {headers: HEADERS_SB, signal: AbortSignal.timeout(60000)});
+    if(!r.ok) throw new Error('http ' + r.status);
+    const linhas = await r.json(), agora = new Date();
+    const blob = new Blob([JSON.stringify({versao: 1, sistema: 'Tremps / Mapa de Soldas 3D', gerado_em: agora.toISOString(), pecas: linhas.length, linhas}, null, 1)], {type: 'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'mapa_soldas_backup_' + agora.toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    showToast('Backup baixado ✓ (' + linhas.length + ' peças)');
+  }catch(e){ showToast('Não consegui gerar o backup agora', true); }
+}
+async function _msRestaurar(ev){
+  const file = ev.target.files[0]; ev.target.value = ''; if(!file) return;
+  try{
+    const o = JSON.parse(await file.text());
+    const linhas = (Array.isArray(o) ? o : o.linhas || []).filter(x => x && x.robo && x.codigo && x.dados);
+    if(!linhas.length){ showToast('Esse arquivo não é um backup do Mapa de Soldas', true); return; }
+    if(!confirm(`Restaurar ${linhas.length} peça(s) do backup?\nPeças com o mesmo robô + código serão SUBSTITUÍDAS pelas do arquivo. As outras continuam como estão.`)) return;
+    const corpo = linhas.map(x => ({robo: String(x.robo), codigo: _msNormCod(x.codigo), dados: _msNormPeca(x.dados), foto: x.foto || null, atualizado_em: x.atualizado_em || new Date().toISOString()}));
+    const r = await fetch(SUPABASE_URL + '/rest/v1/' + MS_TABELA + '?on_conflict=robo,codigo', {method: 'POST',
+      headers: {...HEADERS_SB, 'Prefer': 'resolution=merge-duplicates,return=minimal'}, body: JSON.stringify(corpo), signal: AbortSignal.timeout(90000)});
+    if(!r.ok) throw new Error('http ' + r.status);
+    showToast('Backup restaurado ✓ (' + corpo.length + ' peças)');
+    MS.listaOk = false; await _msCarregarLista(); _msChips(); _msDatalist(); _msAbrir(MS.robo, MS.cod);
+  }catch(e){ showToast('Não consegui restaurar: ' + String(e.message || e).slice(0, 80), true); }
+}
 </script>
 
 </body>

@@ -33,6 +33,7 @@ Padrão principal: **"linha única com colunas JSON"**
 | `ia-fabrica`    | IA do sistema (chat de texto e assistente de voz MR.ROBOT) |
 | `whatsapp-bot`  | Bot do WhatsApp via UazapiGO                           |
 | `tts-voz`       | Geração de voz realista via ElevenLabs (voz masculina Adam) |
+| `esboco-3d`     | Mapa de Soldas 3D: foto da peça → esboço 3D (primitivas) via Gemini 2.5 Flash com responseSchema |
 
 ## Integrações externas
 
@@ -68,6 +69,9 @@ Com sistema de backup/restaurar.
   - Códigos `PRB*` são criados automaticamente ao ler foto
   - Modo edição: renomear código existente e reordenar com ▲▼
   - Botão "Copiar códigos do mês anterior" (só no modo admin)
+- **Mapa de Soldas 3D** (só HOST, aba `__mapasoldas`) — esboço 3D da peça (Three.js via jsdelivr) com as soldas numeradas na ordem da trajetória, robô estilizado FANUC/KUKA com IK simples (CCD), consulta por nº da solda e PNG
+  - Tabela `mapa_soldas` (robo + codigo = PK; `dados` jsonb + `foto`) — fica FORA do `dados` porque o gatilho `trg_arquiva_dados` copia a linha main inteira para `dados_historico` (200 versões)
+  - Backup/restaurar em JSON na própria aba; nada é enviado para o robô nem para o Bosch
 - Mapa de produção
 - Células robóticas (monitoramento)
 - **Controle de Componentes** — arquitetura N:N:
