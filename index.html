@@ -10856,7 +10856,7 @@ function startApp(){
   celulas = {};
 
   loadCompDados();  // carrega estoque de componentes p/ integração automática de produção
-  if(isAdmin || isAdminMetas) loadEquipes();  // carrega equipes (só host/metas)
+  if(isAdmin || isAdminMetas) _eqCarregarComRetry();  // carrega equipes (só host/metas), com nova tentativa se falhar
 
   loadFromAPI().then(() => {
     // Seleciona primeira célula automaticamente
@@ -11476,7 +11476,7 @@ function handleMetasInputEl(el, key, robo, campo){
   updateMetasCell(key, robo, campo, valorFinal);
   // Mobile: ao preencher a hora com valor > 0 e vínculo de equipes ativo,
   // abre a tela "Quem estava no robô?" (igual ao desktop/tablet)
-  if((isAdmin||isAdminMetas) && equipesData && equipesData.vincular_metas && campo.startsWith('h') && parseCelVal(valorFinal).num>0){
+  if((isAdmin||isAdminMetas) && (!_eqCarregado || (equipesData && equipesData.vincular_metas)) && campo.startsWith('h') && parseCelVal(valorFinal).num>0){
     metaEqAbrir(key,robo,campo);
   }
 }
@@ -11548,7 +11548,7 @@ function handleMetasInput(key,robo,campo,valor){
   updateMetasCell(key,robo,campo,valorFinal);
   // Ao preencher a hora com valor > 0 e com vínculo de equipes ativo,
   // abre o seletor de equipe/pessoa daquela hora (mesmo comportamento em PC, tablet e celular)
-  if((isAdmin||isAdminMetas) && equipesData && equipesData.vincular_metas && campo.startsWith('h') && parseCelVal(valorFinal).num>0){
+  if((isAdmin||isAdminMetas) && (!_eqCarregado || (equipesData && equipesData.vincular_metas)) && campo.startsWith('h') && parseCelVal(valorFinal).num>0){
     metaEqAbrir(key,robo,campo);
   }
 }
@@ -12968,11 +12968,20 @@ async function _eqLerServidor(){
   const d=await r.json();
   return (d&&d[0]&&d[0].equipes)||null;
 }
+// _eqCarregado: as equipes já vieram do banco nesta tela. Antes (02/12/2026) a leitura era 1 vez só no login;
+// se o banco engasgasse nessa hora, a janela de equipe/pessoa/parada nunca mais abria até relogar.
+let _eqCarregado=false;
 async function loadEquipes(){
   try{
     const e=await _eqLerServidor();
     if(e){ equipesData=Object.assign({}, e, { vincular_metas:!!e.vincular_metas, lista:Array.isArray(e.lista)?e.lista:[] }); _eqBase=JSON.stringify(equipesData); }
-  }catch(err){}
+    _eqCarregado=true; return true;
+  }catch(err){ return false; }
+}
+// no login: tenta de novo a cada 5 s (até ~2 min) se o banco não responder
+function _eqCarregarComRetry(n){
+  n=n||0;
+  loadEquipes().then(ok=>{ if(!ok && n<24 && (isAdmin||isAdminMetas)) setTimeout(()=>_eqCarregarComRetry(n+1), 5000); });
 }
 // junta 3 vias: o que ESTA tela mudou (loc ≠ base) vence; o resto vem do servidor. Equipes por id.
 function _eqMesclar(base, loc, srv){
@@ -14267,6 +14276,11 @@ let _metaEqMembros = [];  // presentes marcados
 let _metaEqAdj = false, _metaEqAdjOrig = false, _metaEqAdjTxt = '', _metaEqAdjTxtOrig = '';
 function metaEqAbrir(key, robo, campo){
   if(!(isAdmin||isAdminMetas)) return;
+  // equipes ainda não vieram do banco: busca agora e abre em seguida
+  if(!_eqCarregado){
+    loadEquipes().then(ok=>{ if(ok) metaEqAbrir(key, robo, campo); else showToast('Não consegui carregar as equipes (conexão lenta). Tente de novo.', true); });
+    return;
+  }
   const _temEq = !!(equipesData && equipesData.vincular_metas && equipesData.lista.length);
   const horas=[...HORAS_DIA,...HORAS_NOITE];
   const hora=horas.find(h=>campoH(h)===campo)||campo;
