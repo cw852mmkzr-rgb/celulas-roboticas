@@ -12312,13 +12312,18 @@ async function loadMapaDados(){
   if(Date.now() - _mapaLastSave < 5000) return;
   try{
     const r = await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main&select=mapa_producao",{headers:HEADERS_SB});
+    // 03/12/2026: uma resposta de erro/timeout caía no "else" e gravava o mapa padrão
+    // por cima de TUDO (todos os dias). Agora resposta estranha não altera nada e o
+    // padrão nunca é gravado no banco — só usado na tela se não houver nada.
+    if(!r.ok) throw new Error('HTTP '+r.status);
     const d = await r.json();
-    if(d && d[0] && d[0].mapa_producao && d[0].mapa_producao.zonas && d[0].mapa_producao.zonas.length){
+    if(!Array.isArray(d) || !d[0]) throw new Error('resposta inesperada');
+    if(d[0].mapa_producao && d[0].mapa_producao.zonas && d[0].mapa_producao.zonas.length){
       mapaDados = d[0].mapa_producao;
+      _mapaVeioDoBanco = true;
       if(typeof _indLimparCache==='function') _indLimparCache();
-    } else {
+    } else if(!mapaDados){
       mapaDados = mapaSeedPadrao();
-      await saveMapaDados();
     }
   }catch(e){
     if(!mapaDados) mapaDados = mapaSeedPadrao();
@@ -12329,6 +12334,7 @@ async function loadMapaDados(){
 }
 
 let _mapaSaveDebounce = null;
+let _mapaVeioDoBanco = false; // só grava depois de ter lido o mapa de verdade do banco
 function saveMapaDados(){
   // Debounce: se chamado várias vezes seguidas, agrupa em um único PATCH com o estado final
   _mapaLastSave = Date.now();
@@ -12338,9 +12344,15 @@ function saveMapaDados(){
   clearTimeout(_mapaSaveDebounce);
   _mapaSaveDebounce = setTimeout(async ()=>{
     try{
+      if(!_mapaVeioDoBanco){ showToast("Mapa ainda não carregou do servidor — aguarde e tente de novo",true); _mapaLastSave=0; return; }
       const payload = Object.assign({}, mapaDados);
       delete payload.metas_ano; delete payload.metas_mes; delete payload.metas_dia;
-      await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main",{method:"PATCH",headers:HEADERS_SB,body:JSON.stringify({mapa_producao:payload})});
+      const r = await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main",{method:"PATCH",headers:HEADERS_SB,body:JSON.stringify({mapa_producao:payload})});
+      if(!r.ok){
+        // 400 = trava do banco recusou (cópia vazia/desatualizada): relê o banco em vez de insistir
+        showToast(r.status===400?"Tela desatualizada — recarregando o mapa do servidor":"Erro ao salvar mapa",true);
+        _mapaLastSave=0; loadMapaDados().then(()=>{ if(typeof renderMapaProducao==='function') renderMapaProducao(); });
+      }
     }catch(e){ showToast("Erro ao salvar mapa",true); }
   }, 250);
 }
