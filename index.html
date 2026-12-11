@@ -5647,9 +5647,18 @@ function _arredMetaHora(key, robo, campo, chave, valor){
 }
 // Contagem automática (12/11/2026): hora marcada auto_hXXXX vem do contador do robô (job tremps_auto_metas a cada 30 s).
 // Não deixa digitar por cima — senão o automático voltaria o valor e o desconto de componentes ficaria confuso.
+// Produção travada (11/12/2026): com todos os robôs na contagem automática, só o HOST lança/apaga peças
+// na Meta Diária. O login Metas registra a pessoa da hora, a parada justificada e o motivo da hora vazia.
+function _prodTravada(){ return !isAdmin; }
+const PROD_TRAVADA_MSG = '🔒 Só o HOST lança produção — toque na hora para registrar quem trabalhou';
 function _horaAutomatica(key, robo, campo, chave){
   if(!/^h[0-9]{4}$/.test(String(campo))) return false;
   const rd = ((((celulas[key]||{}).metas_dias||{})[chave||getMetasChave(key)])||{})[robo];
+  if(_prodTravada()){
+    const inp = document.getElementById(`inp-${robo}-${campo}`); if(inp) inp.value = rd ? String(parseCelVal(rd[campo]||'').num || '') : '';
+    showToast(PROD_TRAVADA_MSG, true);
+    return true;
+  }
   if(!rd || rd['auto_'+campo] !== '1') return false;
   const inp = document.getElementById(`inp-${robo}-${campo}`); if(inp) inp.value = rd[campo] || '';
   showToast('🤖 Essa hora é automática — vem direto do contador do robô', true);
@@ -6086,8 +6095,11 @@ function buildTurnoTable(c,turno,chave){
       // clicar abre o mesmo seletor de equipe/pessoa da hora manual (o nome continua sendo registrado à mão)
       const auto=rd['auto_'+campo]==='1';
       // só o HOST altera a produção automática — pelo botão "✎ Ajustar produção automática" do topo (pede senha)
-      const autoAttr=auto?`readonly title="Automático: contado direto pelo robô${podeEditar?' · clique para registrar a equipe e a parada justificada':''}"${podeEditar?` onclick="metaEqAbrir('${selected}',${robo},'${campo}')"`:''}`:ro;
-      const inpHtml=`<input id="inp-${robo}-${campo}" type="text" class="hora-inp${cc?' '+cc:''}${auto?' cell-auto'+(podeEditar?' cell-auto-ed':''):''}" value="${esc(String(displayVal))}" placeholder="—" ${autoAttr} onchange="handleMetasInput('${selected}',${robo},'${campo}',this.value)">`;
+      // produção travada (11/12/2026): o login Metas não digita peças — clicar abre a janela de quem trabalhou
+      const trav=!auto&&podeEditar&&_prodTravada();
+      const autoAttr=auto?`readonly title="Automático: contado direto pelo robô${podeEditar?' · clique para registrar a equipe e a parada justificada':''}"${podeEditar?` onclick="metaEqAbrir('${selected}',${robo},'${campo}')"`:''}`
+        :trav?`readonly title="Só o HOST lança produção · clique para registrar quem trabalhou e a parada justificada" onclick="metaEqAbrir('${selected}',${robo},'${campo}')"`:ro;
+      const inpHtml=`<input id="inp-${robo}-${campo}" type="text" class="hora-inp${cc?' '+cc:''}${auto?' cell-auto'+(podeEditar?' cell-auto-ed':''):''}${trav?' cell-auto cell-auto-ed':''}" value="${esc(String(displayVal))}" placeholder="—" ${autoAttr} onchange="handleMetasInput('${selected}',${robo},'${campo}',this.value)">`;
       // hora vazia: botão direito (HOST/Metas) justifica o que houve — manutenção, sem mão de obra...
       const vazia=displayVal==='';
       const mot=vazia?_motInfoT(_motObjT(rd,campo)):null;
@@ -11440,6 +11452,12 @@ function handleMetasInputEl(el, key, robo, campo){
   // Versão do handleMetasInput pra mobile (sem busca por id — recebe o elemento direto)
   const c = celulas[key];
   const chave = getMetasChave(key);
+  if(_prodTravada() && /^h[0-9]{4}$/.test(String(campo))){
+    const _rdT = (((c.metas_dias||{})[chave])||{})[robo] || {};
+    el.value = parseCelVal(_rdT[campo]||'').num || '';
+    showToast(PROD_TRAVADA_MSG, true);
+    return;
+  }
   if(!c.metas_dias) c.metas_dias={};
   if(!c.metas_dias[chave]) c.metas_dias[chave]={};
   if(!c.metas_dias[chave][robo]) c.metas_dias[chave][robo]={};
@@ -12014,7 +12032,7 @@ function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdm
       const funcTag=(num>0&&nomeEx)?`<div title="${esc(nomeEx)}" style="font-size:9px;color:${cor};margin-top:3px;line-height:1.1;max-width:62px;margin-left:auto;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nomeEx)}</div>`:'';
       const auto = rd['auto_'+campo]==='1';  // hora contada pelo robô: não se digita; o toque abre equipe + parada justificada
       return`<td style="background:${bg};color:${cor};font-weight:700;${isAtual?'border:2px solid #ffb300;':''}">${(h2 => isAjuste&&num>0 ? _ajComBalaoT(h2,rd,campo,robo,selected) : h2)(podeEditar
-        ?`<input class="hora-inp ${isCafe?'cafe':''}${isAjuste?' cell-adj':''}" type="number" min="0" value="${num>0?num:''}" placeholder="—" ${auto?`readonly onclick="metaEqAbrir('${selected}',${robo},'${campo}')"`:ro} onchange="handleMetasInputEl(this,'${selected}',${robo},'${campo}')">`
+        ?`<input class="hora-inp ${isCafe?'cafe':''}${isAjuste?' cell-adj':''}" type="number" min="0" value="${num>0?num:''}" placeholder="—" ${(auto||_prodTravada())?`readonly onclick="metaEqAbrir('${selected}',${robo},'${campo}')"`:ro} onchange="handleMetasInputEl(this,'${selected}',${robo},'${campo}')">`
         :`${num>0?num:'—'}`)}${funcTag}</td>`;
     }).join('');
 
@@ -12730,6 +12748,9 @@ function metaApAbrir(){
   document.getElementById('metaApStep1').style.display='';
   document.getElementById('metaApStep2').style.display='none';
   document.getElementById('metaApHeadSub').textContent='Escolha a hora do apontamento';
+  // login Metas: sem quantidade, só quem trabalhou (11/12/2026)
+  { const _t=_prodTravada(), q=document.getElementById('metaApQtdBox'), a=document.getElementById('metaApTravAviso');
+    if(q) q.style.display=_t?'none':''; if(a) a.style.display=_t?'':'none'; }
   document.getElementById('metaApLogWrap').style.display='none';
   document.getElementById('metaApLogList').innerHTML='';
   document.getElementById('metaApLogCount').textContent='0';
@@ -12748,7 +12769,7 @@ function metaApConfirmarHora(){
   document.getElementById('metaApHoraLabel').textContent=_metaApHora;
   document.getElementById('metaApStep1').style.display='none';
   const s2=document.getElementById('metaApStep2'); s2.style.display=''; _metaApReanima(s2);
-  document.getElementById('metaApHeadSub').textContent='Robô e quantidade — '+_metaApHora;
+  document.getElementById('metaApHeadSub').textContent=(_prodTravada()?'Robô e quem trabalhou — ':'Robô e quantidade — ')+_metaApHora;
   _metaApPreselEquipe();
   metaApRenderEquipes();
 }
@@ -12768,15 +12789,21 @@ function metaApEnviar(){
   // hora automática (contador do robô): não soma peças — só registra a equipe/pessoa da hora
   {
     const _ch=getMetasChave(key), _c=campoH(_metaApHora);
-    const _rdA=(((celulas[key]||{}).metas_dias||{})[_ch]||{})[robo];
-    if(_rdA && _rdA['auto_'+_c]==='1'){
-      if(!(equipesData.vincular_metas && _metaApEquipeSel)){ showToast('🤖 Essa hora é automática — as peças vêm do robô. Escolha a equipe/pessoa para registrar quem trabalhou.',true); return; }
+    let _rdA=(((celulas[key]||{}).metas_dias||{})[_ch]||{})[robo];
+    const _trav=_prodTravada();   // login Metas: só registra quem trabalhou (11/12/2026)
+    if((_rdA && _rdA['auto_'+_c]==='1') || _trav){
+      if(!(equipesData.vincular_metas && _metaApEquipeSel)){ showToast(_trav ? '🔒 Só o HOST lança produção. Escolha a equipe/pessoa para registrar quem trabalhou.' : '🤖 Essa hora é automática — as peças vêm do robô. Escolha a equipe/pessoa para registrar quem trabalhou.',true); return; }
+      if(!_rdA){
+        const md = celulas[key].metas_dias || (celulas[key].metas_dias = {});
+        const dd = md[_ch] || (md[_ch] = {});
+        _rdA = dd[robo] || (dd[robo] = {});
+      }
       _rdA['eqp_'+_c] = Object.assign({}, _metaApEquipeSel, { presentes:_metaApMembrosSel.slice() });
       _metaApLastEquipeId = _metaApEquipeSel.id;
       _metaApLastPorRobo[robo] = { equipeId:_metaApEquipeSel.id, membros:_metaApMembrosSel.slice() };
       saveToAPI(celulas);
       _eqAlertaCheck(_metaApEquipeSel, _metaApHora);
-      showToast(`Robô ${robo} às ${_metaApHora}: quem trabalhou registrado ✓ (peças automáticas)`);
+      showToast(`Robô ${robo} às ${_metaApHora}: quem trabalhou registrado ✓${_trav ? '' : ' (peças automáticas)'}`);
       qtdEl.value='';
       if(getCellTipo(selected)==='metas') renderMetasDiaria();
       return;
@@ -21418,12 +21445,15 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ ['modalCompLogin'
       </div>
       <div class="ap-label">Robô</div>
       <select id="metaApRobo" class="ap-select" onchange="_metaApSetBlockClose();_metaApPreselEquipe();metaApRenderEquipes()" onfocus="_metaApSetBlockClose()" onblur="_metaApSetBlockClose()"></select>
+      <div id="metaApQtdBox">
       <div class="ap-label" style="margin-top:15px">Quantidade total produzida</div>
       <div style="display:flex;gap:8px;align-items:stretch">
         <input id="metaApQtd" class="ap-input" type="text" inputmode="numeric" pattern="[0-9#]*" placeholder="Ex: 128" style="flex:1" onfocus="_metaApSetBlockClose()" onblur="_metaApSetBlockClose()" onkeydown="if(event.key==='Enter')metaApEnviar()">
         <button type="button" onclick="metaApHash()" title="Parada justificada" style="flex-shrink:0;min-width:56px;padding:0 16px;background:#b46cff20;border:1px solid #b46cff60;color:#b46cff;font-size:22px;font-weight:900;border-radius:10px;cursor:pointer;font-family:'Courier New',monospace">#</button>
       </div>
       <div style="font-size:11px;color:#5a6678;margin-top:6px">Se o robô tiver pontos de solda cadastrados, o valor é dividido automaticamente.</div>
+      </div>
+      <div id="metaApTravAviso" style="display:none;margin-top:14px;padding:10px 12px;border:1px solid #2a3446;border-radius:10px;background:#0b111c;font-size:12px;color:#9aa6b8;line-height:1.4">🔒 As peças vêm do contador do robô — só o HOST altera a produção. Aqui você registra quem trabalhou nesta hora.</div>
       <div id="metaApEquipeBox" style="display:none;margin-top:16px"></div>
       <button class="ap-btn primary" style="margin-top:18px" onclick="metaApEnviar()">✓ Enviar</button>
       <div class="ap-log" id="metaApLogWrap" style="display:none">
