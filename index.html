@@ -7,6 +7,11 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <script>
+// Navegador antigo (11/12/2026): os computadores Linux da fábrica rodam Chromium 88, que não tem
+// AbortSignal.timeout (só a partir do 103). Sem isto o salvar dava erro e ficava tentando para sempre.
+if(window.AbortController && window.AbortSignal && !AbortSignal.timeout){
+  AbortSignal.timeout = function(ms){ var c = new AbortController(); setTimeout(function(){ c.abort(); }, ms); return c.signal; };
+}
 // Auto-atualizacao: detecta versao nova no GitHub e recarrega sozinho.
 (function(){
   try {
@@ -376,7 +381,7 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 /* o relógio cresce até o tamanho da coluna do meio (cqi) ou da altura da tela (vh) — o que for menor */
 .dash-clock-col { container-type:inline-size; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .dash-clock-lb { font-size:clamp(10px,1.6vh,14px); color:#4a5568; letter-spacing:0.1em; text-transform:uppercase; }
-.dash-clock { font-size:clamp(28px,min(17cqi,12vh),140px); line-height:1; font-weight:900; color:#00e87a; letter-spacing:0.06em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.dash-clock { font-size:clamp(28px,min(6.5vw,12vh),140px); /* navegador antigo sem cqi (Chromium 88 dos Linux) */ font-size:clamp(28px,min(17cqi,12vh),140px); line-height:1; font-weight:900; color:#00e87a; letter-spacing:0.06em; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .dash-date { font-size:clamp(12px,min(1.5vw,2.6vh),22px); color:#7a8698; text-align:left; margin-top:clamp(2px,.6vh,5px); white-space:nowrap; }
 .dash-footer { flex-shrink:0; background:#080b0f; border-top:2px solid #1e2530; padding:clamp(4px,1.2vh,10px) 20px; }
 .dash-footer-title { font-size:clamp(9px,1.6vh,11px); color:#4a5568; text-transform:uppercase; letter-spacing:0.15em; margin-bottom:clamp(3px,1vh,8px); }
