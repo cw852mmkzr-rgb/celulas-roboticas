@@ -6582,7 +6582,6 @@ function renderMetasDiaria(){
       <div style="font-size:22px;font-weight:800;color:#fff;letter-spacing:0.04em">📋 ${esc(c.nome)}</div>
       <div style="display:flex;gap:8px">
         <button type="button" class="btn" style="padding:5px 12px;font-size:10px;background:#38bdf81f;border:1px solid #38bdf866;color:#7dd3fc;font-weight:800" onclick="metasTelaCheia(true)" title="Mostra só as tabelas de metas, sem o menu">⛶ Tela cheia</button>
-        ${podeEditar?`<button class="btn metas-apontar-desktop" style="padding:5px 14px;font-size:11px;background:linear-gradient(180deg,#00f082,#00c46a);color:#04120a;border:none;font-weight:800" onclick="metaApAbrir()">📊 Apontar Produção</button>`:""}
         ${podeEditar?(()=>{ const on=c.divisao_pontos!==false; return `<button class="btn" style="padding:5px 12px;font-size:10px;background:${on?'#00e87a20':'#ff4d4d20'};border:1px solid ${on?'#00e87a50':'#ff4d4d50'};color:${on?'#00e87a':'#ff6b6b'};font-weight:800" onclick="toggleDivisaoPontos()" title="Liga/desliga a divisão automática pela quantidade de pontos de solda">➗ Divisão pts: ${on?'ON':'OFF'}</button>`; })():""}
         <button class="btn btn-gray" style="padding:5px 12px;font-size:10px" onclick="exportarPDFDia()">🖨 Exportar PDF</button>
         ${(isAdmin && ROBOS.some(r=>Object.keys(data[r]||{}).some(k=>/^auto_h[0-9]{4}$/.test(k))))?`<button type="button" class="btn" style="padding:5px 12px;font-size:10px;background:#38bdf81f;border:1px solid #38bdf866;color:#7dd3fc;font-weight:800" onclick="abrirAjusteAuto('${selected}')" title="Corrigir a produção de uma hora contada pelo robô (pede senha; fica no Histórico de Metas)">✎ Ajustar produção automática</button>`:""}
@@ -12735,7 +12734,9 @@ function metaApUpdateFab(){
   // Esconde se o Mapa da Produção estiver aberto (ele tem seu próprio FAB apFab)
   const mapaAberto = document.getElementById('mapaScreen') && getComputedStyle(document.getElementById('mapaScreen')).display !== 'none';
   // Só na aba Metas E com permissão de edição (admin geral ou host de metas)
-  const ativo = !mapaAberto && selected && celulas[selected] && getCellTipo(selected)==='metas' && (isAdmin || isAdminMetas);
+  // 11/12/2026: botão "Apontar Produção" retirado da Meta Diária (computador, tablet e celular) —
+  // as peças vêm da contagem automática; a pessoa da hora é registrada clicando na própria hora.
+  const ativo = false && !mapaAberto && selected && celulas[selected] && getCellTipo(selected)==='metas' && (isAdmin || isAdminMetas);
   fab.style.display = ativo ? 'flex' : 'none';
 }
 function metaApAbrir(){
