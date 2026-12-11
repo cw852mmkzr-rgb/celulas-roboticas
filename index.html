@@ -10169,6 +10169,7 @@ function _vvCalc(rn, now, sl, chave, md){
     else if(o.proj >= o.meta * 0.9) o.st = {k: 'ap', txt: 'ATENÇÃO', cor: '#f9f871'};
     else o.st = {k: 'ab', txt: 'ATRASADO', cor: '#ff2b5e'};
   } else o.st = {k: 'fora', txt: auto ? 'FORA DO TURNO' : 'MANUAL', cor: '#5c6890'};
+  o.mst = c.status ? mapaRobosStatusInfo(c.status) : null;   // status do Mapa dos Robôs (Produzindo, Manutenção, Setup…)
   return o;
 }
 
@@ -10279,13 +10280,22 @@ function _vvCard(root, o, sl){
   // só ganha cor quando sai peça. Parada justificada, café e status do Mapa (manutenção etc.) continuam com cor.
   const vazio = sl && o.auto && o.cnt === 0 && ['par', 'par2', 'ab', 'ap', 'rit', 'sm'].includes(o.st.k)
     && (o.st.k !== 'par2' || /^(SEM PEÇA|PARADO)/.test(o.st.txt));
-  const st = vazio ? {k: 'man', txt: '', cor: '#5c6890'} : o.st;
+  let st = vazio ? {k: 'man', txt: '', cor: '#5c6890'} : o.st;
+  // 11/12/2026: status do Mapa dos Robôs na linha de baixo. Manutenção, Setup, Sem mão de obra e Parado
+  // pintam o cartão (manuais também); "PRODUZINDO" aparece no lugar de NO RITMO/ATENÇÃO/ATRASADO/MANUAL/SEM PEÇA.
+  // Parada justificada, café, meta batida e "PARADO X MIN" continuam valendo quando o robô está Produzindo.
+  const ms = o.mst, outro = ms && ms.label !== 'PRODUZINDO' && ms.grupo !== 'cinza' || (ms && /MÃO DE OBRA/.test(ms.label));
+  const usaMs = outro && !o.aj;
+  if(usaMs) st = {k: 'mst', txt: ms.label, cor: ms.cor};
   el.style.setProperty('--c', st.cor);
   el.className = 'vv-card st-' + st.k;
-  _vvSet(r('st'), '<i></i>' + esc(st.txt));
-  // 11/12/2026: NO RITMO, ATENÇÃO, ATRASADO, MANUAL e SEM PEÇA não aparecem (a cor do cartão já diz).
-  // Só esconde: a linha guarda o lugar e o cartão não pula. PARADO X MIN, META BATIDA, CAFÉ etc. continuam.
-  r('st').style.visibility = (vazio || ['NO RITMO', 'ATENÇÃO', 'ATRASADO', 'MANUAL', 'SEM PEÇA'].includes(st.txt)) ? 'hidden' : '';
+  const some = !usaMs && (vazio || ['NO RITMO', 'ATENÇÃO', 'ATRASADO', 'MANUAL', 'SEM PEÇA'].includes(st.txt));
+  const prod = some && ms && ms.label === 'PRODUZINDO';
+  const sEl = r('st');
+  _vvSet(sEl, '<i></i>' + esc(prod ? ms.label : st.txt));
+  if(prod) sEl.style.setProperty('--c', ms.cor); else sEl.style.removeProperty('--c');   // texto verde mesmo com o cartão cinza/vermelho
+  // a linha só fica invisível (guarda o lugar): o cartão não pula
+  sEl.style.visibility = (some && !prod) ? 'hidden' : '';
   _vvSet(r('pc'), esc(o.cod));
   { const a = _pecaDoCodigo(o.cod); _vvSet(r('cli'), esc(String((a && a.p && a.p.cliente) || '').trim())); }   // cliente do Catálogo de Peças
   const temV = sl && o.cnt > 0 || (sl && o.auto && !vazio);   // manual sem lançamento nesta hora: "—" (ainda não apontado)
