@@ -10278,8 +10278,9 @@ function _vvCard(root, o, sl){
   el.style.setProperty('--c', o.st.cor);
   el.className = 'vv-card st-' + o.st.k;
   _vvSet(r('st'), '<i></i>' + esc(o.st.txt));
-  // 11/12/2026: "NO RITMO" e "ATENÇÃO" não aparecem (a cor do cartão já diz). Só esconde: a linha guarda o lugar e o cartão não pula.
-  r('st').style.visibility = (o.st.k === 'rit' || o.st.k === 'ap') ? 'hidden' : '';
+  // 11/12/2026: NO RITMO, ATENÇÃO, ATRASADO, MANUAL e SEM PEÇA não aparecem (a cor do cartão já diz).
+  // Só esconde: a linha guarda o lugar e o cartão não pula. PARADO X MIN, META BATIDA, CAFÉ etc. continuam.
+  r('st').style.visibility = ['NO RITMO', 'ATENÇÃO', 'ATRASADO', 'MANUAL', 'SEM PEÇA'].includes(o.st.txt) ? 'hidden' : '';
   _vvSet(r('pc'), esc(o.cod));
   { const a = _pecaDoCodigo(o.cod); _vvSet(r('cli'), esc(String((a && a.p && a.p.cliente) || '').trim())); }   // cliente do Catálogo de Peças
   const temV = sl && (o.auto || o.cnt > 0);   // manual sem lançamento nesta hora: "—" (ainda não apontado)
