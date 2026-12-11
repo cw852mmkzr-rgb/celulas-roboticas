@@ -2028,8 +2028,17 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .vv-card{padding:1.4vh 1.2vw;gap:1vh;justify-content:space-between}
 .vv-ch{justify-content:space-between}
 .vv-ch .vv-pc{font-family:'Share Tech Mono',monospace;font-size:clamp(11px,1.8vh,20px);color:#6b7aa0;letter-spacing:.06em;display:block}
+/* 11/12/2026: código da peça grande + cliente embaixo (o Ao Vivo virou o dashboard da TV) */
+.vv-ch{align-items:flex-start}
+.vv-ch .vv-pc{display:flex;flex-direction:column;align-items:flex-end;min-width:0;line-height:1.05;letter-spacing:0;text-align:right}
+.vv-ch .vv-pc b{font-family:'Orbitron',sans-serif;font-weight:800;font-size:clamp(14px,2.7vh,38px);color:#e6f0ff;letter-spacing:.03em;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.vv-ch .vv-pc small{font-family:'Share Tech Mono',monospace;font-size:clamp(10px,1.6vh,20px);color:#00f0ff;letter-spacing:.1em;text-transform:uppercase;margin-top:.2vh;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.vv-ch .vv-pc small:empty{display:none}
+/* o cabeçalho ficou mais alto: barra e status não podem ser esmagados; quem cede é o número grande */
+.vv-ch,.vv-bar,.vv-st{flex-shrink:0}
+.vv-num{min-height:0}
 .vv-num{justify-content:center;margin:0;gap:.4vw}
-.vv-n{font-size:clamp(40px,10.5vh,150px);transform-origin:center bottom}
+.vv-n{font-size:var(--vvn,clamp(40px,10.5vh,150px));transform-origin:center bottom}   /* --vvn: _vvFitNum diminui se não couber no cartão */
 .vv-m{font-size:clamp(16px,3.4vh,44px);color:#4f5d80}
 .vv-bar{height:max(10px,1.5vh)}
 .vv-st{margin:0;max-width:none;align-self:center;display:flex;align-items:center;gap:.6vw;border:0;background:none;padding:0;
@@ -2492,7 +2501,7 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
         <input class="login-input" type="password" id="pwInput" placeholder="Senha" onkeydown="if(event.key==='Enter')autoLogin()">
         <div class="login-err" id="loginErr" style="display:none">Senha incorreta</div>
         <button class="lgn-btn primary" onclick="startViewer()">Entrar como Visualizador →</button>
-        <button class="lgn-btn ghost" onclick="startDashboard()">📺 Modo Dashboard TV</button>
+        <button class="lgn-btn ghost" onclick="abrirDashboardTV()">📺 Modo Dashboard TV</button>
       </div>
     </div>
 
@@ -10070,6 +10079,12 @@ function _vvSimBar(){
 }
 
 // ── abrir / fechar ──
+// 11/12/2026: o "Modo Dashboard TV" passou a ser o Dashboard Ao Vivo (contagem automática).
+// O dashboard antigo (startDashboard) continua no código, sem botão.
+function abrirDashboardTV(){
+  ["playScreen","introScreen","loginScreen"].forEach(function(id){ const el=document.getElementById(id); if(el) el.style.display="none"; });
+  vivoAbrir('real', true);
+}
 function vivoAbrir(modo, solo){
   if(modo === 'sim' && !isAdmin){ showToast('Só o HOST usa a simulação', true); return; }
   if(_vv.on) vivoFechar(true);
@@ -10188,6 +10203,7 @@ function _vvTick(){
   _vvSet(q('kd'), lista.reduce((s, o) => s + o.hoje, 0).toLocaleString('pt-BR'));
   // robôs
   lista.forEach(o => _vvCard(root, o, sl));
+  _vvFitNum(root);
   // a cada 1 minuto alterna: cartões dos robôs ⇄ tabela geral (a mesma do dashboard da TV), também ao vivo
   if(Date.now() - (_vv.vistaT0 || 0) >= 60000) _vvTrocaVista(true);
   const geral = _vv.vista === 'geral';
@@ -10196,7 +10212,11 @@ function _vvTick(){
     const dados = {};
     lista.forEach(o => { const rd = md[o.rn] || {}, x = {...rd}, tt = _vv.tot[o.rn] || {};
       Object.keys(tt).forEach(cp => { x[cp] = String(tt[cp]) + (_ehAjusteT(rd[cp]) ? '#' : ''); }); dados[o.rn] = x; });
-    _vvSet(q('geral'), _dashRenderGeral({html: true, dados, hora: sl ? _horaDoCampo(sl.campo) : '', robos}));
+    const g = q('geral'), antes = g._h;
+    _vvSet(g, _dashRenderGeral({html: true, dados, hora: sl ? _horaDoCampo(sl.campo) : '', robos}));
+    // 11/12/2026: a tabela cresce/encolhe para caber inteira na TV (igual à do dashboard antigo)
+    const fk = innerWidth + 'x' + innerHeight;
+    if(g._h !== antes || g._fk !== fk){ g._fk = fk; if(g.firstElementChild) _fitGeralEm(g, g.firstElementChild); }
   }
   // horas do dia
   const cols = [...horasDiaPara(chave), ...HORAS_NOITE];
@@ -10230,12 +10250,27 @@ function _vvMonta(root, robos){
     <div class="vv-geral" data-g="geral"></div>
     <div class="vv-grid" style="--cols:${cols}">${robos.map(rn => `
       <div class="vv-card" id="vv-c-${rn}">
-        <div class="vv-ch"><span class="vv-rn">${esc(rn)}</span><span class="vv-pc" data-r="pc"></span></div>
+        <div class="vv-ch"><span class="vv-rn">${esc(rn)}</span><span class="vv-pc"><b data-r="pc"></b><small data-r="cli"></small></span></div>
         <div class="vv-num"><span class="vv-n" data-r="n">0</span><span class="vv-m" data-r="m"></span></div>
         <div class="vv-bar" data-r="bar"><i data-r="fill"></i></div>
         <div class="vv-st" data-r="st"></div>
       </div>`).join('')}</div>
     <footer class="vv-strip" data-g="strip"></footer>`;
+}
+// Número grande do cartão: se não couber na altura do cartão (tela baixa, ex. janela com abas), diminui (11/12/2026).
+// Mede só quando muda o tamanho da tela ou o cartão é remontado.
+function _vvFitNum(root){
+  const c = root.querySelector('.vv-card'), n = c && c.querySelector('.vv-n'); if(!n) return;
+  const key = innerWidth + 'x' + innerHeight + '|' + root.querySelectorAll('.vv-card').length + '|' + (document.fonts ? document.fonts.status : '');   // fonte carregada muda as medidas
+  if(c._fitKey === key || !c.clientHeight) return;   // tabela geral na tela: mede quando os cartões voltarem
+  root.style.removeProperty('--vvn');
+  const cs = getComputedStyle(c), gap = parseFloat(cs.rowGap) || 0;
+  const fixo = ['.vv-ch', '.vv-bar', '.vv-st'].reduce((s, q) => s + ((c.querySelector(q) || {}).offsetHeight || 0), 0);
+  const livre = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - fixo - gap * 3;
+  const fs = parseFloat(getComputedStyle(n).fontSize), alto = n.parentNode.scrollHeight;   // altura real (número + "/meta" na mesma linha de base)
+  const alvo = Math.max(26, fs * livre / alto);
+  if(livre > 0 && alto > 0 && alvo < fs - 0.5) root.style.setProperty('--vvn', alvo.toFixed(1) + 'px');
+  c._fitKey = key;
 }
 function _vvCard(root, o, sl){
   const el = document.getElementById('vv-c-' + o.rn); if(!el) return;
@@ -10244,6 +10279,7 @@ function _vvCard(root, o, sl){
   el.className = 'vv-card st-' + o.st.k;
   _vvSet(r('st'), '<i></i>' + esc(o.st.txt));
   _vvSet(r('pc'), esc(o.cod));
+  { const a = _pecaDoCodigo(o.cod); _vvSet(r('cli'), esc(String((a && a.p && a.p.cliente) || '').trim())); }   // cliente do Catálogo de Peças
   const temV = sl && (o.auto || o.cnt > 0);   // manual sem lançamento nesta hora: "—" (ainda não apontado)
   _vvSet(r('n'), temV ? o.cnt.toLocaleString('pt-BR') : '—');
   _vvSet(r('m'), sl && o.meta > 0 ? '/' + o.meta : '');
@@ -10363,8 +10399,7 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape') dashFecharAjudaCa
     let tv=false; try{ tv = sessionStorage.getItem("__dash_tv")==="1"; }catch(_){}
     try{ if(new URLSearchParams(location.search).get("tv")==="1") tv=true; }catch(_){}
     if(!tv || String(location.hash||"").toLowerCase()==="#tarefas") return;
-    ["playScreen","introScreen"].forEach(function(id){ const el=document.getElementById(id); if(el) el.style.display="none"; });
-    startDashboard();
+    abrirDashboardTV();   // 11/12/2026: o ?tv=1 antigo também abre o Ao Vivo
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", abrir);
   else abrir();
@@ -10665,6 +10700,10 @@ function _dashFitRobo(){
 // até encher a altura, em vez de sobrar tela vazia embaixo.
 function _dashFitGeral(){
   const m = document.getElementById("dashMain"), w = m && m.querySelector(".dash-geral"); if(!w) return;
+  _fitGeralEm(m, w);
+}
+// m = caixa onde a tabela tem de caber · w = o bloco da Visão Geral (dashboard antigo e Dashboard Ao Vivo)
+function _fitGeralEm(m, w){
   const t = w.querySelector("table");
   w.classList.remove("dg-mini"); w.style.zoom = ""; w.style.width = ""; w.style.height = "100%"; w.style.overflow = "auto";
   if(t) t.style.height = "";
@@ -10746,7 +10785,7 @@ function _dashRenderGeral(op){
   }).join('');
 
   const html=`
-  <div${op.html?'':' class="dash-geral"'} style="height:100%;overflow:auto;padding:14px 18px${op.html?'':';box-sizing:border-box'}">
+  <div class="dash-geral" style="height:100%;overflow:auto;padding:14px 18px${op.html?'':';box-sizing:border-box'}">
     <div class="dg-tit" style="font-size:12px;color:#4a5568;text-transform:uppercase;letter-spacing:0.15em;margin-bottom:10px;text-align:center">
       📊 Visão Geral — Produção do dia · Hora atual: <span style="color:#ffb300;font-weight:900">${horaAtual}</span>
     </div>
@@ -24797,6 +24836,15 @@ function _relHistoricoHTML(){
 // Registra lembretes via WhatsApp
 (async ()=>{
   setTimeout(async ()=>{
+    // 11/12/2026: lê os lembretes do banco antes. Na TV/sem login eles não eram carregados e toda abertura
+    // regravava a coluna (gastava 2 versões do histórico de 200 a cada vez). Se não der para ler, não grava.
+    try{
+      const r = await fetch(SUPABASE_URL+"/rest/v1/dados?id=eq.main&select=lembretes",{headers:HEADERS_SB});
+      if(!r.ok) return;
+      const d = await r.json();
+      if(!Array.isArray(d) || !d[0]) return;
+      lembretes = d[0].lembretes || {};
+    }catch(e){ return; }
     // Lembrete de apontamento de gabaritagem (seg-sex 06:50)
     if(!lembretes.gabaritagem){
       await saveLembrete("gabaritagem", {
