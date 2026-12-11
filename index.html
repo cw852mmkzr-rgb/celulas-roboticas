@@ -10275,15 +10275,20 @@ function _vvFitNum(root){
 function _vvCard(root, o, sl){
   const el = document.getElementById('vv-c-' + o.rn); if(!el) return;
   const r = k => el.querySelector('[data-r="' + k + '"]');
-  el.style.setProperty('--c', o.st.cor);
-  el.className = 'vv-card st-' + o.st.k;
-  _vvSet(r('st'), '<i></i>' + esc(o.st.txt));
+  // 11/12/2026: robô automático sem nenhuma peça nesta hora fica neutro (cinza, "—"), igual aos manuais;
+  // só ganha cor quando sai peça. Parada justificada, café e status do Mapa (manutenção etc.) continuam com cor.
+  const vazio = sl && o.auto && o.cnt === 0 && ['par', 'par2', 'ab', 'ap', 'rit', 'sm'].includes(o.st.k)
+    && (o.st.k !== 'par2' || /^(SEM PEÇA|PARADO)/.test(o.st.txt));
+  const st = vazio ? {k: 'man', txt: '', cor: '#5c6890'} : o.st;
+  el.style.setProperty('--c', st.cor);
+  el.className = 'vv-card st-' + st.k;
+  _vvSet(r('st'), '<i></i>' + esc(st.txt));
   // 11/12/2026: NO RITMO, ATENÇÃO, ATRASADO, MANUAL e SEM PEÇA não aparecem (a cor do cartão já diz).
   // Só esconde: a linha guarda o lugar e o cartão não pula. PARADO X MIN, META BATIDA, CAFÉ etc. continuam.
-  r('st').style.visibility = ['NO RITMO', 'ATENÇÃO', 'ATRASADO', 'MANUAL', 'SEM PEÇA'].includes(o.st.txt) ? 'hidden' : '';
+  r('st').style.visibility = (vazio || ['NO RITMO', 'ATENÇÃO', 'ATRASADO', 'MANUAL', 'SEM PEÇA'].includes(st.txt)) ? 'hidden' : '';
   _vvSet(r('pc'), esc(o.cod));
   { const a = _pecaDoCodigo(o.cod); _vvSet(r('cli'), esc(String((a && a.p && a.p.cliente) || '').trim())); }   // cliente do Catálogo de Peças
-  const temV = sl && (o.auto || o.cnt > 0);   // manual sem lançamento nesta hora: "—" (ainda não apontado)
+  const temV = sl && o.cnt > 0 || (sl && o.auto && !vazio);   // manual sem lançamento nesta hora: "—" (ainda não apontado)
   _vvSet(r('n'), temV ? o.cnt.toLocaleString('pt-BR') : '—');
   _vvSet(r('m'), sl && o.meta > 0 ? '/' + o.meta : '');
   r('bar').style.visibility = temV && o.meta > 0 ? 'visible' : 'hidden';
