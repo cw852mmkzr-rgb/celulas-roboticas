@@ -1959,6 +1959,12 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .vv-acts:hover,.vv-acts:focus-within{opacity:1}
 .vv-acts button{background:#0a1020;border:1px solid #2a3756;color:#cfe0ff;border-radius:7px;width:34px;height:30px;cursor:pointer;font-size:14px}
 .vv-acts button:hover{border-color:#00f0ff}
+/* 11/12/2026: o Sair ficava apagado e difícil de achar: vermelho e sempre aceso */
+.vv-acts{opacity:1}
+.vv-acts button{opacity:.4;transition:opacity .2s}
+.vv-acts:hover button,.vv-acts:focus-within button{opacity:1}
+.vv-acts button.vv-sair{opacity:1;background:#3a0a14;border-color:#ff2b5e;color:#ff5c7f;font-weight:900;box-shadow:0 0 10px rgba(255,43,94,.35)}
+.vv-acts button.vv-sair:hover{background:#ff2b5e;color:#fff;border-color:#ff2b5e}
 .vv-tk{display:flex;align-items:center;gap:.7vw;overflow:hidden;white-space:nowrap;min-height:3.4vh;padding:.4vh .8vw;background:rgba(8,13,26,.6);border:1px solid rgba(0,240,255,.1);border-radius:8px}
 .vv-tk-l{font-family:'Share Tech Mono',monospace;font-size:clamp(10px,1.3vh,14px);letter-spacing:.16em;text-transform:uppercase;color:#5c6890;flex-shrink:0}
 .vv-ev{display:inline-flex;align-items:baseline;gap:6px;font-family:'Share Tech Mono',monospace;font-size:clamp(11px,1.55vh,18px);color:#00ffae;padding:2px 10px;border-radius:6px;background:rgba(0,255,174,.06);border:1px solid rgba(0,255,174,.18);flex-shrink:0}
@@ -10241,7 +10247,7 @@ function _vvMonta(root, robos){
   root.innerHTML = `
     <header class="vv-hd">
       <div class="vv-brand"><div class="vv-tt">TREMPS</div><span class="vv-live" data-g="live"></span>
-        <div class="vv-acts"><button type="button" onclick="_vvTrocaVista()" title="Trocar entre robôs e tabela geral">⇄</button><button type="button" onclick="dashTelaCheia()" title="Tela cheia">⛶</button><button type="button" onclick="vivoFechar()" title="Sair">✕</button></div></div>
+        <div class="vv-acts"><button type="button" onclick="_vvTrocaVista()" title="Trocar entre robôs e tabela geral">⇄</button><button type="button" onclick="dashTelaCheia()" title="Tela cheia">⛶</button><button type="button" onclick="vivoFechar()" title="Sair" class="vv-sair">✕</button></div></div>
       <div class="vv-box vv-hb"><div class="vv-lb">Hora</div><div class="vv-hrow"><div class="vv-hv" data-g="hora">—</div><div class="vv-hs" data-g="hsub"></div></div>
         <div class="vv-hbar"><i data-g="hfill"></i></div></div>
       <div class="vv-clk"><div class="vv-lb">Hora atual</div><div class="vv-cv" data-g="clk">--:--:--</div></div>
