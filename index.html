@@ -22316,8 +22316,8 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ ['modalCompLogin'
     <div class="ps-line"><i></i></div>
     <div class="ps-title">CÉLULAS ROBÓTICAS</div>
     <div class="ps-sub">Sistema de Monitoramento Industrial</div>
-    <button type="button" class="ps-btn" onclick="iniciarIntro()"><span class="ps-btn-ic">▶</span><span>Iniciar sistema</span></button>
-    <div class="ps-audio"><span class="ps-eq"><i></i><i></i><i></i><i></i></span> Com áudio</div>
+    <button type="button" class="ps-btn" onclick="pularIntro()"><span class="ps-btn-ic">▶</span><span>Iniciar sistema</span></button>
+    <div class="ps-audio">Aperte Enter ou toque na tela</div>
   </div>
 </div>
 <style>
@@ -22335,7 +22335,7 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ ['modalCompLogin'
 .ps-hud{position:absolute;top:30px;font-family:'Share Tech Mono','Courier New',monospace;font-size:10.5px;letter-spacing:.22em;line-height:1.7;color:rgba(57,255,20,.55);animation:psIn 1s ease both .5s}
 .ps-hud-l{left:66px}.ps-hud-r{right:66px;text-align:right}
 .ps-box{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 20px}
-.ps-tremps{position:relative;font-family:'Orbitron','Montserrat',sans-serif;font-weight:900;font-size:clamp(58px,15vw,150px);line-height:1;letter-spacing:.16em;margin-right:-.16em;color:#39ff14;
+.ps-tremps{position:relative;font-family:'Orbitron','Montserrat',sans-serif;font-weight:900;font-size:clamp(40px,9vw,96px);line-height:1;letter-spacing:.16em;margin-right:-.16em;color:#39ff14;
   text-shadow:0 0 6px #39ff14,0 0 18px #39ff14,0 0 42px rgba(57,255,20,.75),0 0 90px rgba(57,255,20,.45);animation:psDrop 1s cubic-bezier(.2,.9,.25,1.15) both,psNeon 4.5s linear infinite 1.2s}
 .ps-tremps::before,.ps-tremps::after{content:attr(data-t);position:absolute;inset:0;margin-right:inherit;pointer-events:none;opacity:0}
 .ps-tremps::before{color:#ff2bd6;animation:psGlA 4.5s steps(2) infinite 1.4s}
@@ -22509,6 +22509,20 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ ['modalCompLogin'
 </style>
 
 <script>
+// 14/12/2026: Enter ou clique/toque em qualquer lugar da tela inicial vai direto para o login (sem a animação)
+window.pularIntro = function(){
+  ['playScreen', 'introScreen'].forEach(function(id){ const el = document.getElementById(id); if(el) el.style.display = 'none'; });
+  document.removeEventListener('keydown', _introTecla, true);
+};
+function _introTecla(e){
+  const ps = document.getElementById('playScreen'), it = document.getElementById('introScreen');
+  const aberta = (ps && ps.style.display !== 'none') || (it && it.style.display !== 'none' && it.style.display !== '');
+  if(!aberta){ document.removeEventListener('keydown', _introTecla, true); return; }
+  if(e.key === 'Enter' || e.key === ' ' || e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); pularIntro(); }
+}
+document.addEventListener('keydown', _introTecla, true);
+document.getElementById('playScreen').addEventListener('click', function(){ pularIntro(); });
+document.getElementById('introScreen').addEventListener('click', function(){ pularIntro(); });
 window.iniciarIntro = function(){
   document.getElementById("playScreen").style.display = "none";
   const intro = document.getElementById("introScreen");
