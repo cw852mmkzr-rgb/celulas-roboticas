@@ -528,6 +528,10 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .metas-table td.robocell { padding-top:5px; padding-bottom:6px; }
 .robocell .stband { display:block; width:100%; box-sizing:border-box; text-align:center; font-size:8px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; padding:2px 2px; border-radius:5px; border:1px solid var(--sc); color:#04070d; background:var(--sc); font-family:'Courier New',monospace; margin-bottom:5px; cursor:pointer; line-height:1.25; }
 .robocell select.stband { appearance:none; -webkit-appearance:none; text-align-last:center; }
+/* 14/12/2026: status do robô na Meta Diária maior, para ler de longe */
+.robocell .stwrap { position:relative; white-space:normal; overflow-wrap:break-word; }
+.robocell .stwrap .stsel { position:absolute; top:0; left:0; right:0; bottom:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; font-size:12px; }
+.metas-table .robocell .stband { font-size:10px; font-family:Arial,'Helvetica Neue',sans-serif; letter-spacing:0; padding:3px 2px; line-height:1.15; }
 .robocell select.stband option { background:#0d1117; color:#d8dde6; font-size:12px; }
 .robocell .stband.ro { cursor:default; }
 .robocell .rnum { line-height:1; }
@@ -608,7 +612,7 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .metas-table .troca-chip { margin-top: 3px; font-size: 10px; color: #ffb300; background: #ffb30014; border: 1px solid #ffb30055; border-radius: 6px; padding: 2px 5px; white-space: nowrap; font-family: 'Courier New', monospace; cursor: default; }
 .metas-table .troca-chip[onclick] { cursor: pointer; }
 .metas-table .troca-chip b { color: #fff; }
-.metas-table .troca-btn { margin-top: 3px; font-size: 9px; color: #8a95a8; background: transparent; border: 1px dashed #2a3040; border-radius: 6px; padding: 1px 6px; cursor: pointer; opacity: .55; font-family: 'Courier New', monospace; white-space: nowrap; }
+.metas-table .troca-btn { margin-top: 3px; font-size: 10.5px; color: #aab4c4; background: transparent; border: 1px dashed #3a4558; border-radius: 6px; padding: 1px 6px; cursor: pointer; opacity: .9; font-family: 'Courier New', monospace; white-space: nowrap; }
 .metas-table tr:hover .troca-btn, .metas-table .troca-btn:focus { opacity: 1; color: #ffb300; border-color: #ffb30080; }
 .troca-ov { display: none; position: fixed; inset: 0; background: #000000cc; z-index: 10000; align-items: center; justify-content: center; padding: 16px; }
 .troca-box { background: #0f1318; border: 1px solid #1e2530; border-radius: 16px; padding: 20px; width: 100%; max-width: 520px; max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
@@ -6063,7 +6067,8 @@ function _statusBandRoboHTML(robo, semTd){
   const st = (c && c.status) || '';
   const cor = (SC[st] && SC[st].text) || '#5b6676';
   const band = (isAdmin && c)
-    ? `<select class="stband" style="--sc:${cor}" title="Status do robô ${robo} — clique para trocar" onclick="event.stopPropagation()" onchange="setStatusRoboMeta('${robo}',this.value,this)">${STATUS_ROBO_LISTA.map(x=>`<option ${x===st?'selected':''}>${x}</option>`).join('')}</select>`
+    // 14/12/2026: o texto fica num <span> (quebra em 2 linhas, letra maior) e o <select> invisível por cima abre a lista
+    ? `<div class="stband stwrap" style="--sc:${cor}"><span class="sttxt">${esc(st||'—')}</span><select class="stband stsel" title="Status do robô ${robo} — clique para trocar" onclick="event.stopPropagation()" onchange="setStatusRoboMeta('${robo}',this.value,this.parentNode)">${STATUS_ROBO_LISTA.map(x=>`<option ${x===st?'selected':''}>${x}</option>`).join('')}</select></div>`
     : `<div class="stband ro" style="--sc:${cor}">${esc(st||'—')}</div>`;
   if(semTd) return band;
   return `<td class="robo-label robocell">${band}<div class="rnum">${esc(String(robo))}</div></td>`;
@@ -6074,7 +6079,7 @@ function setStatusRoboMeta(k,v,el){
   if(!isAdmin || !c) return;
   c.status = v;
   c.status_manual = true; // trava a automação de status, igual ao seletor da tela do robô
-  if(el) el.style.setProperty('--sc', (SC[v] && SC[v].text) || '#5b6676');
+  if(el){ el.style.setProperty('--sc', (SC[v] && SC[v].text) || '#5b6676'); const t = el.querySelector && el.querySelector('.sttxt'); if(t) t.textContent = v; }
   saveToAPI(celulas);
   renderSidebar();
   showToast('Robô '+k+' → '+v.toUpperCase());
@@ -6161,14 +6166,14 @@ function buildTurnoTable(c,turno,chave){
   return`<div class="metas-table-wrap"><table class="metas-table">
     <thead><tr>
       <th class="col-robo">Robô</th><th class="col-meta">Meta/h</th><th class="col-cod">Cód. Peça</th>
-      ${isAdmin?`<th class="col-meta" style="color:#00e87a;font-size:10px">Pts</th>`:''}
+      ${isAdmin?`<th class="col-meta" style="color:#00e87a;font-size:14px">Pts</th>`:''}
       ${horasHeader}
       <th class="col-sub" style="color:${subColor}">${subLabel}</th>
       ${isNoite?`<th class="col-total-geral" style="font-size:11px;padding:10px 12px;min-width:110px">⚑ Total Geral do Dia</th>`:''}
     </tr></thead>
     <tbody>${linhas}
     <tr style="border-top:2px solid #1e2530">
-      <td colspan="${isAdmin?4:3}" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:10px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
+      <td colspan="${isAdmin?4:3}" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:13px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
       ${rodapeHoras}
       <td style="color:${subColor};font-weight:800;font-size:13px;background:${isNoite?'#a78bfa10':'#00e87a10'}">${subTotalTurno>0?subTotalTurno:'—'}</td>
       ${isNoite?`<td style="color:#ffb300;font-weight:900;font-size:20px;padding:10px 12px;background:#ffb30020;border-left:2px solid #ffb30060">${totalGeralRod>0?totalGeralRod.toLocaleString("pt-BR"):'—'}</td>`:''}
@@ -6621,12 +6626,12 @@ function renderMetasDiaria(){
         <div style="background:#ffb30015;border:1px solid #ffb30030;border-radius:6px;padding:4px 10px;font-size:11px;color:#ffb300;font-weight:700">∑ ${totalG.toLocaleString("pt-BR")}</div>
       </div>
     </div>
-    <div class="mf-ocultar" style="background:#0f1318;border:1px solid #1e2530;border-radius:8px;padding:10px 16px;margin-bottom:12px;display:flex;gap:20px;font-size:12px;color:#9ca3af;letter-spacing:0.04em;flex-wrap:wrap;align-items:center">
-      <span><span style="color:#00e87a;font-weight:800;font-size:14px">■</span> Atingiu a meta</span>
-      <span><span style="color:#ff4d4d;font-weight:800;font-size:14px">■</span> Abaixo da meta</span>
-      <span><span style="color:#ffb300;font-weight:800;font-size:14px">■</span> Horário de café — meta reduzida</span>
-      <span title="Não conta como meta batida nem como não batida. O 💬 em cima do número mostra o motivo."><span style="color:#b46cff;font-weight:800;font-size:14px">■</span> Parada justificada — fora da conta de metas 💬</span>
-      <span style="color:#4a5568;font-size:11px">← Clique na hora e marque <b style="color:#b46cff">⏸ parada justificada</b> · no tablet/celular digite o número com <b style="color:#b46cff">-</b> (ex.: 43-)</span>
+    <div class="mf-ocultar" style="background:#0f1318;border:1px solid #1e2530;border-radius:8px;padding:10px 16px;margin-bottom:12px;display:flex;gap:8px 22px;font-size:14px;color:#e2e8f0;font-weight:700;letter-spacing:0.03em;flex-wrap:wrap;align-items:center">
+      <span><span style="color:#00e87a;font-weight:800;font-size:18px;vertical-align:-1px">■</span> Atingiu a meta</span>
+      <span><span style="color:#ff4d4d;font-weight:800;font-size:18px;vertical-align:-1px">■</span> Abaixo da meta</span>
+      <span><span style="color:#ffb300;font-weight:800;font-size:18px;vertical-align:-1px">■</span> Horário de café — meta reduzida</span>
+      <span title="Não conta como meta batida nem como não batida. O 💬 em cima do número mostra o motivo."><span style="color:#b46cff;font-weight:800;font-size:18px;vertical-align:-1px">■</span> Parada justificada — fora da conta de metas 💬</span>
+      <span style="color:#aab4c4;font-size:12.5px;font-weight:600">← Clique na hora e marque <b style="color:#b46cff">⏸ parada justificada</b> · no tablet/celular digite o número com <b style="color:#b46cff">-</b> (ex.: 43-)</span>
     </div>
     <div style="margin-bottom:6px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
@@ -14621,7 +14626,7 @@ function mapaBuildTurnoTableProducao(turno,chave,maquinas){
     </tr></thead>
     <tbody>${linhas}
     <tr style="border-top:2px solid #1e2530">
-      <td colspan="3" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:10px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
+      <td colspan="3" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:13px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
       ${rodapeHoras}
       <td style="color:${subColor};font-weight:800;font-size:13px;background:${isNoite?'#a78bfa10':'#00e87a10'}">${subTotalTurno>0?subTotalTurno:'—'}</td>
       ${isNoite?`<td style="color:#ffb300;font-weight:900;font-size:20px;padding:10px 12px;background:#ffb30020;border-left:2px solid #ffb30060">${totalGeralRod>0?totalGeralRod.toLocaleString("pt-BR"):'—'}</td>`:''}
