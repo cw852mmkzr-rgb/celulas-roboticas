@@ -10982,6 +10982,32 @@ function startApp(){
   });
 
   pollTimer=setInterval(loadFromAPI,3000);
+  _metaVivoLigar();
+}
+
+// 14/12/2026: Meta Diária ao vivo. O banco avisa (Realtime, tabela auto_metas_estado.ult_grav) quando a
+// contagem automática grava; a tela recarrega na hora em vez de esperar a leitura de 3 em 3 s.
+// O canal fica aberto entre logins; sem login (pollTimer nulo) o aviso é ignorado.
+const _metaVivo = { canal: null, ult: null, on: false };
+function _metaVivoLigar(){
+  if(_metaVivo.canal) return;
+  _cntCarregaLib().then(() => {
+    if(_metaVivo.canal || !pollTimer) return;
+    if(!_cnt.sb) _cnt.sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth: {persistSession: false, autoRefreshToken: false}});
+    _metaVivo.canal = _cnt.sb.channel('vivo-metas')
+      .on('postgres_changes', {event: 'UPDATE', schema: 'public', table: 'auto_metas_estado'}, pl => {
+        const g = pl && pl.new && pl.new.ult_grav;
+        if(!g || g === _metaVivo.ult) return;
+        _metaVivo.ult = g; _metaVivoCarregar();
+      })
+      .subscribe(st => { _metaVivo.on = st === 'SUBSCRIBED'; });
+  }).catch(() => {});   // sem a biblioteca: continua só com a leitura de 3 em 3 s
+}
+function _metaVivoCarregar(){
+  if(!pollTimer) return;
+  clearInterval(pollTimer);   // recomeça a contagem dos 3 s para não ler duas vezes seguidas
+  loadFromAPI();
+  pollTimer = setInterval(loadFromAPI, 3000);
 }
 
 function doLogout(){
