@@ -546,6 +546,7 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .robocell .rnum { line-height:1; }
 .metas-table td.robo-label { color: #39ff14; font-weight: 700; font-size: 19px; background: #04070d; position:sticky; left:0; z-index:1; font-family:'Courier New',monospace; }
 .metas-table td.meta-val { color: #39ff14; font-weight: 700; font-size: 19px; background: #04070d; position:sticky; left:100px; z-index:1; font-family:'Courier New',monospace; }
+.metas-table .cod-cli, .metas-car-table .cod-cli { margin:3px auto 0; max-width:100%; font-family:'Montserrat',Arial,sans-serif; font-size:12.5px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:#ffffff; text-shadow:0 0 2px rgba(255,255,255,.6),0 0 8px rgba(160,235,255,.5),0 0 16px rgba(160,235,255,.25); white-space:normal; overflow-wrap:break-word; line-height:1.2; }
 .metas-table td.cod-val { color: #ffb300; font-size: 12px; background: #04070d; position:sticky; left:175px; z-index:1; }
 /* Troca de peça no meio do dia */
 .metas-table td.troca-ini { box-shadow: inset 3px 0 0 #ffb300; background: #ffb3000a; }
@@ -6158,7 +6159,7 @@ function buildTurnoTable(c,turno,chave){
     return`<tr>
       ${_statusBandRoboHTML(robo)}
       <td class="meta-val"><input class="meta-inp" type="number" min="0" value="${meta>0?meta:''}" placeholder="—" ${ro} onchange="updateMetasCampoAtual('${selected}',${robo},'meta',this.value);renderMetasDiaria()"></td>
-      <td class="cod-val"><input class="cod-inp" type="text" value="${esc(cod)}" placeholder="—" ${ro} onchange="updateMetasCampoAtual('${selected}',${robo},'cod',this.value)">${_trocaCodHtml(selected,robo,rd,isAdmin,isNoite)}</td>
+      <td class="cod-val"><input class="cod-inp" type="text" value="${esc(cod)}" placeholder="—" ${ro} onchange="updateMetasCampoAtual('${selected}',${robo},'cod',this.value)">${_trocaCodHtml(selected,robo,rd,isAdmin,isNoite)}${podeEditar?'':_cliCodHtml(cod)}</td>
       ${pontosCell}
       ${horasCells}
       <td id="${subId}-${robo}" class="${subClass}" style="color:${subRow>0?subColor:'#4a5568'}">${subRow>0?subRow:'—'}</td>
@@ -11484,6 +11485,11 @@ function aplicarPecaNoRobo(cod){
 
 // Acha a peça no cadastro aceitando espaços sobrando e maiúscula/minúscula.
 // Retorna {cod, p} com o código exatamente como está cadastrado, ou null.
+// Nome do cliente embaixo do código da peça (Meta Diária, só no modo visualizador — 14/12/2026)
+function _cliCodHtml(cod){
+  const a = _pecaDoCodigo(cod); const cli = String((a && a.p && a.p.cliente) || '').trim();
+  return cli ? `<div class="cod-cli" title="${esc(cli)}">${esc(cli)}</div>` : '';
+}
 function _pecaDoCodigo(cod){
   const codigo = String(cod||'').trim();
   if(!codigo || codigo==='—') return null;
@@ -12168,7 +12174,7 @@ function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdm
     return`<tr>
       <td class="car-num robocell" style="text-align:center;background:#04070d;position:sticky;left:0">${_statusBandRoboHTML(robo,true)}<div class="rnum">${robo}</div></td>
       <td class="car-num">${meta||'—'}</td>
-      <td class="car-num">${esc(cod)||'—'}</td>
+      <td class="car-num">${esc(cod)||'—'}${podeEditar?'':_cliCodHtml(cod)}</td>
       ${pontosCell}
       ${horasCells}
       <td style="color:${subColor};font-weight:800;font-size:14px">${subRow>0?subRow:'—'}</td>
