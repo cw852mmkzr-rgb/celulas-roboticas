@@ -2053,12 +2053,12 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .vv-card.st-man .vv-st,.vv-card.st-fora .vv-st{font-size:clamp(11px,1.7vh,22px);opacity:.8}
 .vv-plus{top:30%;right:1.2vw}
 /* relógio verde e grande no meio do topo, como no dashboard da TV */
-.vv-hd{grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) minmax(0,1fr)}
+.vv-hd{grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr)}   /* 14/12/2026: sem "Peças nesta hora"; o relógio cresceu */
 .vv-brand{flex-direction:column;align-items:flex-start;justify-content:center;gap:.6vh}
 .vv-brand .vv-acts{margin:0}
 .vv-clk{align-items:center;justify-content:center;padding:0 1.2vw;gap:0}
 .vv-clk .vv-lb{color:#4a5568}
-.vv-cv{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(34px,8.6vh,124px);line-height:1;color:#00e87a;letter-spacing:.06em;text-shadow:0 0 26px rgba(0,232,122,.55)}
+.vv-cv{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(44px,12.5vh,190px);font-size:clamp(44px,min(12.5vh,7.4vw),190px);line-height:.95;color:#00e87a;letter-spacing:.04em;text-shadow:0 0 26px rgba(0,232,122,.55)}
 /* tabela geral (alterna com os cartões a cada 1 min) */
 .vv-geral{display:none;flex:1;min-height:0;overflow:hidden;border:1px solid rgba(0,240,255,.12);border-radius:12px;background:rgba(6,10,20,.6)}
 .vv-modo-geral .vv-geral{display:block;animation:vvFade .6s ease-out}
@@ -10251,7 +10251,6 @@ function _vvMonta(root, robos){
       <div class="vv-box vv-hb"><div class="vv-lb">Hora</div><div class="vv-hrow"><div class="vv-hv" data-g="hora">—</div><div class="vv-hs" data-g="hsub"></div></div>
         <div class="vv-hbar"><i data-g="hfill"></i></div></div>
       <div class="vv-clk"><div class="vv-lb">Hora atual</div><div class="vv-cv" data-g="clk">--:--:--</div></div>
-      <div class="vv-box"><div class="vv-lb">Peças nesta hora</div><div class="vv-kv" data-g="kh">0</div></div>
       <div class="vv-box"><div class="vv-lb">Total do dia</div><div class="vv-kv big" data-g="kd">0</div></div>
     </header>
     <div class="vv-geral" data-g="geral"></div>
