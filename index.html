@@ -5978,7 +5978,7 @@ function _trocaRender(){
       <div class="troca-f"><label>A partir de</label><select id="trocaHora" onchange="_trocaPrev()">${opts}</select></div>
       <div class="troca-f"><label>Peça nova (código)</label><input id="trocaCod" list="trocaCodsDL" autocomplete="off" placeholder="ex.: 15745" oninput="_trocaAutoMeta()"></div>
       <div class="troca-f sm"><label>Meta/h</label><input id="trocaMeta" type="number" min="0"></div>
-      <div class="troca-f sm"><label>Pts</label><input id="trocaPts" type="number" min="0"></div>
+      <div class="troca-f sm"${PTS_EM_USO?'':' style="display:none"'}><label>Pts</label><input id="trocaPts" type="number" min="0"></div>
     </div>
     <datalist id="trocaCodsDL">${cods.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
     <div id="trocaPrev" class="troca-prev"></div>
@@ -6154,7 +6154,7 @@ function buildTurnoTable(c,turno,chave){
     }).join('');
     const subRow=HORAS.reduce((s,h)=>s+(parseCelVal(rd[campoH(h)]).num),0);
     const totalG=isNoite?([...HORAS_DIA,...HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0)):null;
-    const pontosCell=isAdmin?`<td class="pontos-val"><input class="meta-inp" type="number" min="0" value="${pontos>0?pontos:''}" placeholder="pts" title="Pontos de solda da peça" style="width:44px" onchange="updateMetasCampoAtual('${selected}',${robo},'pontos',this.value)"></td>`:'';
+    const pontosCell=(isAdmin&&PTS_EM_USO)?`<td class="pontos-val"><input class="meta-inp" type="number" min="0" value="${pontos>0?pontos:''}" placeholder="pts" title="Pontos de solda da peça" style="width:44px" onchange="updateMetasCampoAtual('${selected}',${robo},'pontos',this.value)"></td>`:'';
     return`<tr>
       ${_statusBandRoboHTML(robo)}
       <td class="meta-val"><input class="meta-inp" type="number" min="0" value="${meta>0?meta:''}" placeholder="—" ${ro} onchange="updateMetasCampoAtual('${selected}',${robo},'meta',this.value);renderMetasDiaria()"></td>
@@ -6177,14 +6177,14 @@ function buildTurnoTable(c,turno,chave){
   return`<div class="metas-table-wrap"><table class="metas-table">
     <thead><tr>
       <th class="col-robo">Robô</th><th class="col-meta">Meta/h</th><th class="col-cod">Cód. Peça</th>
-      ${isAdmin?`<th class="col-meta" style="color:#00e87a;font-size:14px">Pts</th>`:''}
+      ${(isAdmin&&PTS_EM_USO)?`<th class="col-meta" style="color:#00e87a;font-size:14px">Pts</th>`:''}
       ${horasHeader}
       <th class="col-sub" style="color:${subColor}">${subLabel}</th>
       ${isNoite?`<th class="col-total-geral" style="font-size:11px;padding:10px 12px;min-width:110px">⚑ Total Geral do Dia</th>`:''}
     </tr></thead>
     <tbody>${linhas}
     <tr style="border-top:2px solid #1e2530">
-      <td colspan="${isAdmin?4:3}" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:13px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
+      <td colspan="${(isAdmin&&PTS_EM_USO)?4:3}" style="color:${isNoite?'#a78bfa':'#ffb300'};font-weight:800;font-size:13px;text-align:right;padding-right:8px;background:${isNoite?'#a78bfa08':'#ffb30008'}">TOTAL/HORA →</td>
       ${rodapeHoras}
       <td style="color:${subColor};font-weight:800;font-size:13px;background:${isNoite?'#a78bfa10':'#00e87a10'}">${subTotalTurno>0?subTotalTurno:'—'}</td>
       ${isNoite?`<td style="color:#ffb300;font-weight:900;font-size:20px;padding:10px 12px;background:#ffb30020;border-left:2px solid #ffb30060">${totalGeralRod>0?totalGeralRod.toLocaleString("pt-BR"):'—'}</td>`:''}
@@ -6619,7 +6619,7 @@ function renderMetasDiaria(){
       <div style="font-size:22px;font-weight:800;color:#fff;letter-spacing:0.04em">📋 ${esc(c.nome)}</div>
       <div style="display:flex;gap:8px">
         <button type="button" class="btn" style="padding:5px 12px;font-size:10px;background:#38bdf81f;border:1px solid #38bdf866;color:#7dd3fc;font-weight:800" onclick="metasTelaCheia(true)" title="Mostra só as tabelas de metas, sem o menu">⛶ Tela cheia</button>
-        ${podeEditar?(()=>{ const on=c.divisao_pontos!==false; return `<button class="btn" style="padding:5px 12px;font-size:10px;background:${on?'#00e87a20':'#ff4d4d20'};border:1px solid ${on?'#00e87a50':'#ff4d4d50'};color:${on?'#00e87a':'#ff6b6b'};font-weight:800" onclick="toggleDivisaoPontos()" title="Liga/desliga a divisão automática pela quantidade de pontos de solda">➗ Divisão pts: ${on?'ON':'OFF'}</button>`; })():""}
+        ${(podeEditar&&PTS_EM_USO)?(()=>{ const on=c.divisao_pontos!==false; return `<button class="btn" style="padding:5px 12px;font-size:10px;background:${on?'#00e87a20':'#ff4d4d20'};border:1px solid ${on?'#00e87a50':'#ff4d4d50'};color:${on?'#00e87a':'#ff6b6b'};font-weight:800" onclick="toggleDivisaoPontos()" title="Liga/desliga a divisão automática pela quantidade de pontos de solda">➗ Divisão pts: ${on?'ON':'OFF'}</button>`; })():""}
         <button class="btn btn-gray" style="padding:5px 12px;font-size:10px" onclick="exportarPDFDia()">🖨 Exportar PDF</button>
         ${(isAdmin && ROBOS.some(r=>Object.keys(data[r]||{}).some(k=>/^auto_h[0-9]{4}$/.test(k))))?`<button type="button" class="btn" style="padding:5px 12px;font-size:10px;background:#38bdf81f;border:1px solid #38bdf866;color:#7dd3fc;font-weight:800" onclick="abrirAjusteAuto('${selected}')" title="Corrigir a produção de uma hora contada pelo robô (pede senha; fica no Histórico de Metas)">✎ Ajustar produção automática</button>`:""}
         ${isAdmin?`<button class="btn btn-gray" style="padding:5px 12px;font-size:10px;background:#a78bfa20;border:1px solid #a78bfa40;color:#a78bfa" onclick="copiarDiaAnterior('${selected}')">📋 Copiar dia anterior</button>`:""}
@@ -11632,7 +11632,11 @@ function handleMetasInputEl(el, key, robo, campo){
 
 // Divisão automática por pontos de solda: ligada por padrão (comportamento antigo).
 // Só fica desligada se a célula Metas tiver divisao_pontos === false explicitamente.
+// 14/12/2026: pontos de solda não são mais usados — a coluna Pts saiu da Meta Diária e a divisão fica
+// DESLIGADA enquanto PTS_EM_USO for false (senão o número digitado seria dividido sem aparecer na tela).
+var PTS_EM_USO = false;  // var (não const): pode ser lida antes desta linha rodar
 function _divisaoPontosAtiva(){
+  if(!PTS_EM_USO) return false;
   try{
     const mk=Object.keys(celulas).find(k=>getCellTipo(k)==='metas');
     return !(mk && celulas[mk] && celulas[mk].divisao_pontos===false);
@@ -12138,7 +12142,7 @@ function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdm
     const rd = data[robo]||{};
     const meta = parseInt(rd.meta)||0;
     const cod = rd.cod||'';
-    const pontosCell = isAdmin ? `<td class="car-num">${rd.pontos||'—'}</td>` : '';
+    const pontosCell = (isAdmin&&PTS_EM_USO) ? `<td class="car-num">${rd.pontos||'—'}</td>` : '';
     const horasCells = grupo.map(h=>{
       const isCafe = HORAS_CAFE.includes(h);
       const campo = campoH(h);
@@ -12193,13 +12197,13 @@ function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdm
         <th style="text-align:left;padding-left:8px">Robô</th>
         <th>Meta/h</th>
         <th>Código</th>
-        ${isAdmin?`<th style="color:#ff6a00;font-size:11px">Pts</th>`:''}
+        ${(isAdmin&&PTS_EM_USO)?`<th style="color:#ff6a00;font-size:11px">Pts</th>`:''}
         ${grupo.map(h=>`<th style="${HORAS_CAFE.includes(h)?'color:#ffb300':''};${parseInt(h)===horaAtual?'border:2px solid #ffb300':''}">${h}</th>`).join('')}
         <th style="color:${subColor}">${subLabel}</th>
       </tr></thead>
       <tbody>${linhas}
         <tr style="border-top:2px solid #1e2530">
-          <td colspan="${isAdmin?4:3}" style="color:#4a5568;font-size:10px;text-align:right;padding-right:6px">TOTAL/HORA</td>
+          <td colspan="${(isAdmin&&PTS_EM_USO)?4:3}" style="color:#4a5568;font-size:10px;text-align:right;padding-right:6px">TOTAL/HORA</td>
           ${totalRow}
           <td style="color:${subColor};font-weight:900;font-size:15px">${subTotal>0?subTotal:'—'}</td>
         </tr>
