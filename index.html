@@ -6685,6 +6685,7 @@ function renderMetasDiaria(){
     </div>
   </div>`;
   if(_rolAnt) [..._mpEl.querySelectorAll(_ROL_SEL)].forEach((e,i)=>{ if(_rolAnt[i]) e.scrollLeft=_rolAnt[i]; });
+  _mvAplica();   // peças que chegaram e o banco ainda não gravou (só tela)
 }
 // enquanto a pessoa rola a tabela para o lado, a atualização automática espera (mesma regra de quando ela clica/digita)
 document.addEventListener('scroll', e => {
@@ -11019,8 +11020,73 @@ function _metaVivoLigar(){
         if(!g || g === _metaVivo.ult) return;
         _metaVivo.ult = g; _metaVivoCarregar();
       })
-      .subscribe(st => { _metaVivo.on = st === 'SUBSCRIBED'; });
+      // 14/12/2026: cada peça nova soma na tela NA HORA (igual ao Histórico de Metas e ao Dashboard ao vivo),
+      // sem esperar o banco gravar a Meta Diária — ver _mvAplica
+      .on('postgres_changes', {event: 'INSERT', schema: 'public', table: 'producao_robos'}, pl => _mvNovo(pl && pl.new))
+      .subscribe(st => { const antes = _metaVivo.on; _metaVivo.on = st === 'SUBSCRIBED'; if(_metaVivo.on && !antes) _mvCarregar(); });
   }).catch(() => {});   // sem a biblioteca: continua só com a leitura de 3 em 3 s
+}
+// ── contagem ao vivo na tela (só mostra; NUNCA grava) ──
+// _mv.tot[robo][campo] = peças de hoje por coluna, lidas de producao_por_slot (mesma conta do banco) e somadas a
+// cada peça nova pelo Realtime. Na tela vale o MAIOR entre isso e o que está gravado: quando o banco grava,
+// os dois ficam iguais e nada pula. Só mexe nos números da tabela (sem redesenhar) e só no dia de hoje.
+var _mv = { tot: {}, iso: '', ids: new Set(), carregando: false, t: 0 };
+async function _mvCarregar(){
+  if(_mv.carregando) return; _mv.carregando = true;
+  const iso = _hmIsoDe(new Date());
+  try{
+    const r = await fetch(SUPABASE_URL + '/rest/v1/producao_por_slot?dia=eq.' + iso + '&select=robo,campo,pecas', {headers: HEADERS_SB, signal: AbortSignal.timeout(15000)});
+    if(r.ok){
+      const l = await r.json(), tot = {};
+      l.forEach(x => { if(!x.campo || x.campo === 'fora') return; const rn = String(x.robo).replace(/[^0-9]/g, ''), o = (tot[rn] = tot[rn] || {}); o[x.campo] = (o[x.campo] || 0) + (parseInt(x.pecas) || 0); });
+      _mv.tot = tot; _mv.iso = iso; _mv.ids = new Set(); _mv.t = Date.now();
+      _mvAplica();
+    }
+  }catch(e){}
+  _mv.carregando = false;
+}
+function _mvNovo(x){
+  if(!x || !x.data_hora || !pollTimer) return;
+  if(_mv.ids.has(x.id)) return; _mv.ids.add(x.id);
+  const d = new Date(x.data_hora), iso = _hmIsoDe(d);
+  if(iso !== _hmIsoDe(new Date())) return;
+  if(_mv.iso !== iso || Date.now() - _mv.t > 120000){ _mvCarregar(); return; }   // virou o dia / faz tempo: relê tudo
+  const sl = _vvSlotDe(d); if(!sl) return;
+  const rn = String(x.robo).replace(/[^0-9]/g, ''), o = (_mv.tot[rn] = _mv.tot[rn] || {});
+  o[sl.campo] = (o[sl.campo] || 0) + (parseInt(x.pecas) || 0);
+  _mvAplica();
+}
+function _mvAplica(){
+  if(!_mv.iso || !selected || getCellTipo(selected) !== 'metas') return;
+  const c = celulas[selected]; if(!c) return;
+  const {ano, mes, dia} = _metasSel(selected), chave = `${ano}_${mes}_${dia}`, hoje = new Date();
+  if(_mv.iso !== _hmIsoDe(new Date(ano, mes, dia)) || _mv.iso !== _hmIsoDe(hoje)) return;
+  const md = (c.metas_dias && c.metas_dias[chave]) || {};
+  Object.keys(_mv.tot).forEach(rn => {
+    const rd = md[rn] || {};
+    Object.keys(_mv.tot[rn]).forEach(campo => {
+      const vivo = _mv.tot[rn][campo], gravado = parseCelVal(rd[campo] || '').num;
+      const inp = document.getElementById('inp-' + rn + '-' + campo);
+      if(!inp || document.activeElement === inp) return;
+      const mostrado = parseInt(inp.value) || 0, alvo = Math.max(vivo, gravado);
+      if(alvo <= mostrado) return;
+      inp.value = String(alvo);
+      const h = _horaDoCampo(campo);
+      if(!HORAS_CAFE.includes(h) && !_ehAjusteT(rd[campo])){
+        const meta = metaEfetivaHora(h, metaRdHora(rd, campo), chave);
+        inp.classList.toggle('cell-ok', !(meta > 0) || alvo >= meta);
+        inp.classList.toggle('cell-fail', meta > 0 && alvo < meta);
+      }
+      // subtotal do turno e total geral do robô acompanham
+      ['sub-dia-', 'sub-noite-', 'total-g-'].forEach(pre => {
+        const el = document.getElementById(pre + rn); if(!el) return;
+        const ehDia = pre === 'sub-dia-', ehNoite = pre === 'sub-noite-';
+        const naHora = HORAS_NOITE.includes(h) ? 'noite' : 'dia';
+        if((ehDia && naHora !== 'dia') || (ehNoite && naHora !== 'noite')) return;
+        el.textContent = String((parseInt(String(el.textContent).replace(/[^0-9]/g, '')) || 0) + (alvo - mostrado));
+      });
+    });
+  });
 }
 function _metaVivoCarregar(){
   if(!pollTimer) return;
