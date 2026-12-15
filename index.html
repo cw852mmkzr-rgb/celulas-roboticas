@@ -5584,7 +5584,7 @@ function renderProducaoDiaria(){
   const mesIdx=c.mes_selecionado!==undefined?c.mes_selecionado:new Date().getMonth();
   const anoSel=c.ano_selecionado||anoAtual;
   const chave=anoSel+"_"+mesIdx;
-  const dias=(c.producao_meses&&c.producao_meses[chave])?c.producao_meses[chave]:{};
+  const dias=_totaisDiasMes(anoSel, mesIdx, (c.producao_meses&&c.producao_meses[chave])?c.producao_meses[chave]:{});
   const hoje=new Date().getDate();
   const ro=!isAdmin?'readonly':'';
   const total=Object.values(dias).reduce((a,b)=>a+(parseInt(b)||0),0);
@@ -5658,6 +5658,23 @@ function aplicarCor(inp,rawVal,meta,isCafe,hora,chave){
   }
 }
 
+// 15/12/2026: total de cada dia do mês calculado NA HORA a partir da Meta Diária (mesma soma do ☀+🌙 da Meta Diária).
+// Antes vinha só de producao_meses, que era atualizado quando alguém digitava na Meta Diária — com a contagem
+// automática (o banco grava sozinho) ninguém digita e o dia ficava 0 ou parado. Dia sem Meta Diária usa o guardado.
+function _totaisDiasMes(ano, mes, guardado){
+  const out = Object.assign({}, guardado || {});
+  const mk = Object.keys(celulas).find(k => getCellTipo(k) === 'metas');
+  const md = (mk && celulas[mk].metas_dias) || {};
+  const horas = [...HORAS_DIA, ...HORAS_NOITE].map(campoH);
+  const ultimo = new Date(ano, mes + 1, 0).getDate();
+  for(let d = 1; d <= ultimo; d++){
+    const data = md[`${ano}_${mes}_${d}`];
+    if(!data || typeof data !== 'object') continue;
+    const t = ROBOS.reduce((sum, r) => sum + horas.reduce((s2, cp) => s2 + (parseCelVal(((data[r] || {})[cp]) || '').num), 0), 0);
+    if(t > 0 || !(parseInt(out[d]) > 0)) out[d] = t;
+  }
+  return out;
+}
 function syncMetasToProducao(metasKey){
   const mc=celulas[metasKey];
   const {ano,mes,dia}=_metasSel(metasKey);
@@ -17624,7 +17641,7 @@ function montarHistoricoProducaoIA(){
   const mesAtual = agora.getMonth(); // 0-indexado, igual ao usado no banco (jan=0)
   const chaveMes = `${anoAtual}_${mesAtual}`;
 
-  const totaisDia = (itemGeral && itemGeral.producao_meses && itemGeral.producao_meses[chaveMes]) || {};
+  const totaisDia = _totaisDiasMes(anoAtual, mesAtual, (itemGeral && itemGeral.producao_meses && itemGeral.producao_meses[chaveMes]) || {});
   const metasDias = (itemMetas && itemMetas.metas_dias) || {};
 
   Object.keys(totaisDia).forEach(dia=>{
