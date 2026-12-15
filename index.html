@@ -7097,8 +7097,9 @@ function updateEspaco(key,num,field,value){
 }
 
 // ── HISTÓRICO ELETRODO ───────────────────────
-function calcDesgaste(key){
+function calcDesgaste(key, ate){
   // Soma todas as peças produzidas desde a última troca de eletrodo
+  // ate (Date, opcional — 15/12/2026): conta só até essa data (troca registrada com data passada)
   const c = celulas[key];
   if(!c) return 0;
   const ultimaTroca = c.ultima_troca||'';
@@ -7132,19 +7133,89 @@ function calcDesgaste(key){
       // Cria data da hora
       const hNum = parseInt(h.split(':')[0]);
       const dataHora = new Date(parseInt(p[0]), parseInt(p[1]), parseInt(p[2]), hNum, 0);
-      if(dataHora >= dataTroca) total += val;
+      if(dataHora >= dataTroca && (!ate || dataHora < ate)) total += val;
     });
   });
 
   return total;
 }
+// "15/12/2026, 09:58" → Date (ou null)
+function _eltData(txt){
+  const m = String(txt||'').match(/(\d{2})\/(\d{2})\/(\d{4}),\s*(\d{2}):(\d{2})/);
+  return m ? new Date(+m[3], +m[2]-1, +m[1], +m[4], +m[5]) : null;
+}
+function _eltFmt(d){ return d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); }
 
+// 15/12/2026: a troca pode ser registrada com o dia/hora em que foi feita (esqueceu de marcar na hora).
+// As peças da Meta Diária até essa data vão para o eletrodo antigo; dali em diante contam no novo.
+let _eltCtx = null;
 function registrarTrocaEletrodo(key){
   const c=celulas[key];
   if(!c.eletrodo||c.eletrodo==='—'){showToast("Informe o eletrodo primeiro",true);return;}
+  _eltCtx = {key};
+  let m = document.getElementById('modalTrocaEletrodo');
+  if(!m){
+    m = document.createElement('div'); m.id = 'modalTrocaEletrodo'; m.className = 'troca-ov';
+    m.addEventListener('mousedown', e => { if(e.target === m) _eltFechar(); });
+    document.body.appendChild(m);
+  }
+  const agora = new Date(), p2 = n => String(n).padStart(2,'0');
+  const hojeIso = agora.getFullYear()+'-'+p2(agora.getMonth()+1)+'-'+p2(agora.getDate());
+  const ant = _eltData(c.ultima_troca), antIso = ant ? ant.getFullYear()+'-'+p2(ant.getMonth()+1)+'-'+p2(ant.getDate()) : '';
+  m.innerHTML = `<div class="troca-box" role="dialog" aria-label="Troca de eletrodo">
+    <div class="troca-top"><div><div class="troca-t">◈ Troca de eletrodo — ${esc(c.nome||('Robô '+key))}</div>
+      <div class="troca-s">Esqueceu de marcar na hora? Escolha o dia e a hora em que trocou — as peças da Meta Diária são contadas a partir daí.</div></div>
+      <button type="button" class="troca-x" onclick="_eltFechar()" aria-label="Fechar">✕</button></div>
+    <div class="troca-linha"><span class="troca-h">Eletrodo</span><b>${esc(c.eletrodo)}</b><span>${esc(c.tipo_eletrodo||'')}</span></div>
+    <div class="troca-linha"><span class="troca-h">Troca anterior</span><b>${esc(c.ultima_troca||'—')}</b></div>
+    <div class="troca-form">
+      <div class="troca-f"><label>Dia da troca</label><input id="eltDia" type="date" value="${hojeIso}" max="${hojeIso}"${antIso?` min="${antIso}"`:''} oninput="_eltPrev()"></div>
+      <div class="troca-f"><label>Hora</label><input id="eltHora" type="time" value="${p2(agora.getHours())}:${p2(agora.getMinutes())}" oninput="_eltPrev()"></div>
+    </div>
+    <div class="troca-prev" id="eltPrev"></div>
+    <div class="troca-bt"><button type="button" class="troca-cancel" onclick="_eltFechar()">Cancelar</button><button type="button" class="troca-ok" id="eltOk" onclick="_eltConfirmar()">Registrar troca</button></div>
+  </div>`;
+  m.style.display = 'flex'; document.body.style.overflow = 'hidden';
+  _eltPrev();
+}
+function _eltFechar(){
+  const m = document.getElementById('modalTrocaEletrodo'); if(m) m.style.display = 'none';
+  document.body.style.overflow = ''; _eltCtx = null;
+}
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && _eltCtx) _eltFechar(); });
+function _eltDataEscolhida(){
+  const d = (document.getElementById('eltDia')||{}).value, h = (document.getElementById('eltHora')||{}).value || '00:00';
+  const a = String(d).split('-').map(Number), b = String(h).split(':').map(Number);
+  if(a.length !== 3 || a.some(isNaN)) return null;
+  return new Date(a[0], a[1]-1, a[2], b[0]||0, b[1]||0);
+}
+// valida a data e mostra quanto cada eletrodo fez
+function _eltPrev(){
+  if(!_eltCtx) return null;
+  const key = _eltCtx.key, c = celulas[key], el = document.getElementById('eltPrev'), ok = document.getElementById('eltOk');
+  const d = _eltDataEscolhida(), ant = _eltData(c.ultima_troca);
+  let erro = '';
+  if(!d) erro = 'Escolha o dia da troca.';
+  else if(d.getTime() > Date.now() + 60000) erro = 'A troca não pode ser no futuro.';
+  else if(ant && d <= ant) erro = 'Tem que ser depois da troca anterior (' + esc(c.ultima_troca) + ').';
+  if(ok){ ok.disabled = !!erro; ok.style.opacity = erro ? '.45' : ''; }
+  if(erro){ if(el) el.innerHTML = '<span style="color:#ff6b6b">⚠ ' + erro + '</span>'; return null; }
+  const velho = calcDesgaste(key, d), novo = calcDesgaste(key) - velho;
+  if(el) el.innerHTML = `Eletrodo antigo${ant ? ' (desde ' + esc(c.ultima_troca) + ')' : ''}: <b>${velho.toLocaleString('pt-BR')} peças</b> até a troca.<br>`
+    + `Eletrodo novo: já fez <b>${Math.max(0, novo).toLocaleString('pt-BR')} peças</b> de ${esc(_eltFmt(d))} até agora.`;
+  return {d, velho};
+}
+function _eltConfirmar(){
+  if(!_eltCtx) return;
+  const r = _eltPrev(); if(!r) return;
+  const key = _eltCtx.key; _eltFechar();
+  _registrarTrocaEletrodoEm(key, r.d);
+}
+function _registrarTrocaEletrodoEm(key, dataTroca){
+  const c=celulas[key];
   if(!c.historico_eletrodo)c.historico_eletrodo=[];
-  const agora=new Date().toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
-  const pecasFeitas = calcDesgaste(key);
+  const agora=_eltFmt(dataTroca);
+  const pecasFeitas = calcDesgaste(key, dataTroca);
   c.historico_eletrodo.push({data:agora, eletrodo:c.eletrodo, tipo:c.tipo_eletrodo||'—', pecas_feitas:pecasFeitas});
   c.ultima_troca=agora;
   // limpa a chave de alerta pra próxima crítica poder disparar de novo
@@ -7359,7 +7430,7 @@ function _renderDetailInner(){
         </div>
       </div>
     </div>
-    <div class="section"><div class="sec-title">◈ Eletrodo ${isAdmin?`<button class="btn btn-green" style="padding:4px 12px;font-size:10px" onclick="registrarTrocaEletrodo('${selected}')">+ Registrar Troca Agora</button>`:""}</div>
+    <div class="section"><div class="sec-title">◈ Eletrodo ${isAdmin?`<button class="btn btn-green" style="padding:4px 12px;font-size:10px" onclick="registrarTrocaEletrodo('${selected}')" title="Abre a janela para escolher o dia e a hora da troca">+ Registrar Troca</button>`:""}</div>
       <div class="grid2">
         <div class="field"><label>Eletrodo Atual</label><input value="${esc(c.eletrodo)}" ${ro} onchange="update('${selected}','eletrodo',this.value)"></div>
         <div class="field"><label>Tipo</label><input value="${esc(c.tipo_eletrodo)}" ${ro} onchange="update('${selected}','tipo_eletrodo',this.value)"></div>
