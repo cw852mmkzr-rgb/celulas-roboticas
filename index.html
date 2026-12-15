@@ -7254,8 +7254,19 @@ async function _eletrodoTrocaNotificar(key, pecasFeitas, quando){
   }catch(e){}
 }
 function removerHistEletrodo(key,idx){
-  if(!celulas[key].historico_eletrodo)return;
-  celulas[key].historico_eletrodo.splice(idx,1);saveToAPI(celulas);renderDetail();
+  const c=celulas[key]; const hs=c&&c.historico_eletrodo; if(!hs||!hs[idx])return;
+  const h=hs[idx], ehAtual = !!c.ultima_troca && h.data===c.ultima_troca;
+  // 15/12/2026: apagar a troca que é a "última troca registrada" volta para a troca anterior
+  // (assim dá para corrigir uma troca marcada na hora errada e registrar de novo com o dia certo)
+  const resto = hs.filter((x,i)=>i!==idx).map(x=>({x, d:_eltData(x.data)})).filter(o=>o.d).sort((a,b)=>b.d-a.d);
+  const volta = ehAtual ? (resto.length ? resto[0].x.data : '—') : null;
+  const msg = 'Apagar a troca de ' + (h.data||'—') + ' (' + String(h.eletrodo||'').trim() + ')?'
+    + (ehAtual ? '\n\nEla é a última troca registrada: a última troca volta a ser ' + volta + ' e o desgaste do eletrodo atual é recalculado a partir dela.' : '');
+  if(!confirm(msg)) return;
+  hs.splice(idx,1);
+  if(ehAtual) c.ultima_troca = volta;   // a chave do alerta fica: não reenviar aviso de crítico só por corrigir a data
+  saveToAPI(celulas);renderDetail();
+  showToast(ehAtual ? 'Troca apagada — última troca voltou para ' + volta : 'Troca apagada do histórico');
 }
 
 function registrarLimpeza(key){
