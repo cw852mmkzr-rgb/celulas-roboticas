@@ -649,6 +649,34 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .troca-bt button { border-radius: 9px; padding: 9px 16px; font-weight: 800; cursor: pointer; font-size: 13px; }
 .troca-cancel { background: transparent; border: 1px solid #2a3040; color: #8a95a8; }
 .troca-ok { background: #ffb300; border: 1px solid #ffb300; color: #111; }
+/* janela da troca de eletrodo — 15/12/2026: tudo maior, para enxergar de longe */
+.elt-box { max-width: 640px; padding: 24px; }
+.elt-box .troca-t { font-size: 22px; }
+.elt-box .troca-s { font-size: 14px; line-height: 1.45; color: #aab4c4; margin-top: 6px; }
+.elt-box .troca-x { width: 40px; height: 40px; font-size: 18px; }
+.elt-box .troca-linha { font-size: 16px; padding: 12px 14px; }
+.elt-box .troca-linha b { font-size: 20px; }
+.elt-box .troca-h { font-size: 13px; min-width: 140px; }
+.elt-box .troca-form { gap: 12px; margin-top: 16px; }
+.elt-box .troca-f label { font-size: 13px; font-weight: 700; color: #aab4c4; }
+.elt-box .troca-f { flex: 1 1 110px; }
+.elt-box .troca-f.elt-dia { flex: 3 1 290px; }
+.elt-box .troca-f select { background: #080b0f; border: 1px solid #2a3442; color: #fff; padding: 12px 12px; border-radius: 10px; font-family: 'Courier New', monospace; font-size: 19px; font-weight: 700; width: 100%; box-sizing: border-box; cursor: pointer; color-scheme: dark; outline: none; }
+.elt-box .troca-f select:focus { border-color: #ffb300; }
+.elt-box .troca-f select option { background: #0f1318; color: #fff; font-size: 16px; }
+.elt-box .troca-prev { font-size: 16px; line-height: 1.6; color: #d8dde6; margin-top: 16px; }
+.elt-box .troca-bt button { font-size: 16px; padding: 13px 22px; border-radius: 11px; }
+@media (max-width: 520px) {
+  .elt-box { padding: 16px; }
+  .elt-box .troca-t { font-size: 18px; }
+  .elt-box .troca-s { font-size: 13px; }
+  .elt-box .troca-linha { font-size: 14px; padding: 9px 11px; }
+  .elt-box .troca-linha b { font-size: 17px; }
+  .elt-box .troca-h { min-width: 0; }
+  .elt-box .troca-f select { font-size: 17px; padding: 10px 8px; }
+  .elt-box .troca-prev { font-size: 14.5px; }
+  .elt-box .troca-bt button { font-size: 15px; padding: 12px 14px; white-space: nowrap; }
+}
 .metas-table td.pontos-val { color: #39ff14; font-weight: 700; font-size: 19px; background: #04070d; min-width: 50px; font-family:'Courier New',monospace; }
 .metas-table td.sub-noite-val { font-weight: 800; font-size: 16px; background: #a78bfa08; border-left: 1px solid #a78bfa20; padding: 6px 8px; }
 .metas-table td.total-geral-val { font-weight: 900; font-size: 18px; background: #ffb30012; border-left: 2px solid #ffb30040; color: #ffb300; padding: 6px 10px; }
@@ -7160,17 +7188,32 @@ function registrarTrocaEletrodo(key){
     document.body.appendChild(m);
   }
   const agora = new Date(), p2 = n => String(n).padStart(2,'0');
-  const hojeIso = agora.getFullYear()+'-'+p2(agora.getMonth()+1)+'-'+p2(agora.getDate());
-  const ant = _eltData(c.ultima_troca), antIso = ant ? ant.getFullYear()+'-'+p2(ant.getMonth()+1)+'-'+p2(ant.getDate()) : '';
-  m.innerHTML = `<div class="troca-box" role="dialog" aria-label="Troca de eletrodo">
+  const ant = _eltData(c.ultima_troca);
+  // 15/12/2026: listas (dia / hora / minuto) em vez do calendário do navegador — o calendário era difícil
+  // de abrir no tema escuro. Os dias vão de hoje até o dia da troca anterior (no máximo 1 ano).
+  const DS = ['dom','seg','ter','qua','qui','sex','sáb'];
+  const ini = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  const limite = ant ? new Date(ant.getFullYear(), ant.getMonth(), ant.getDate()) : new Date(ini.getTime() - 365*86400000);
+  let diasOpt = '';
+  for(let d = new Date(ini), n = 0; d >= limite && n < 400; d.setDate(d.getDate()-1), n++){
+    const iso = d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+    const rot = p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear()+' · '+DS[d.getDay()]+(n===0?' (hoje)':n===1?' (ontem)':'');
+    diasOpt += `<option value="${iso}">${rot}</option>`;
+  }
+  const horasOpt = Array.from({length:24}, (_, h) => `<option value="${p2(h)}"${h===agora.getHours()?' selected':''}>${p2(h)} h</option>`).join('');
+  const minAgora = agora.getMinutes();
+  const minutos = [...new Set([...Array.from({length:12}, (_, i) => i*5), minAgora])].sort((a,b)=>a-b);
+  const minOpt = minutos.map(mm => `<option value="${p2(mm)}"${mm===minAgora?' selected':''}>${p2(mm)} min</option>`).join('');
+  m.innerHTML = `<div class="troca-box elt-box" role="dialog" aria-label="Troca de eletrodo">
     <div class="troca-top"><div><div class="troca-t">◈ Troca de eletrodo — ${esc(c.nome||('Robô '+key))}</div>
       <div class="troca-s">Esqueceu de marcar na hora? Escolha o dia e a hora em que trocou — as peças da Meta Diária são contadas a partir daí.</div></div>
       <button type="button" class="troca-x" onclick="_eltFechar()" aria-label="Fechar">✕</button></div>
     <div class="troca-linha"><span class="troca-h">Eletrodo</span><b>${esc(c.eletrodo)}</b><span>${esc(c.tipo_eletrodo||'')}</span></div>
     <div class="troca-linha"><span class="troca-h">Troca anterior</span><b>${esc(c.ultima_troca||'—')}</b></div>
     <div class="troca-form">
-      <div class="troca-f"><label>Dia da troca</label><input id="eltDia" type="date" value="${hojeIso}" max="${hojeIso}"${antIso?` min="${antIso}"`:''} oninput="_eltPrev()"></div>
-      <div class="troca-f"><label>Hora</label><input id="eltHora" type="time" value="${p2(agora.getHours())}:${p2(agora.getMinutes())}" oninput="_eltPrev()"></div>
+      <div class="troca-f elt-dia"><label>Dia da troca</label><select id="eltDia" data-native onchange="_eltPrev()">${diasOpt}</select></div>
+      <div class="troca-f"><label>Hora</label><select id="eltHora" data-native onchange="_eltPrev()">${horasOpt}</select></div>
+      <div class="troca-f"><label>Minuto</label><select id="eltMin" data-native onchange="_eltPrev()">${minOpt}</select></div>
     </div>
     <div class="troca-prev" id="eltPrev"></div>
     <div class="troca-bt"><button type="button" class="troca-cancel" onclick="_eltFechar()">Cancelar</button><button type="button" class="troca-ok" id="eltOk" onclick="_eltConfirmar()">Registrar troca</button></div>
@@ -7184,7 +7227,8 @@ function _eltFechar(){
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && _eltCtx) _eltFechar(); });
 function _eltDataEscolhida(){
-  const d = (document.getElementById('eltDia')||{}).value, h = (document.getElementById('eltHora')||{}).value || '00:00';
+  const d = (document.getElementById('eltDia')||{}).value;
+  const h = ((document.getElementById('eltHora')||{}).value || '00') + ':' + ((document.getElementById('eltMin')||{}).value || '00');
   const a = String(d).split('-').map(Number), b = String(h).split(':').map(Number);
   if(a.length !== 3 || a.some(isNaN)) return null;
   return new Date(a[0], a[1]-1, a[2], b[0]||0, b[1]||0);
