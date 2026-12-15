@@ -552,7 +552,8 @@ body:has(#dashboardScreen[style*="flex"]) #dispFab { display:none !important; }
 .metas-table td.troca-ini { box-shadow: inset 3px 0 0 #ffb300; background: #ffb3000a; }
 /* nome embaixo do número com a cor da hora (igual à Cromo) */
 /* nome de quem trabalhou embaixo do número (14/12/2026: maior e com fundo, para ler de longe) */
-.metas-table .fh-tag { --fh: #aab4c4; color: var(--fh); font-family: 'Montserrat', Arial, sans-serif; font-size: 12px; font-weight: 800; letter-spacing: .02em; line-height: 1.2; margin: 3px auto 0; padding: 1px 5px; max-width: 100%; width: max-content; box-sizing: border-box; border-radius: 4px; background: #0008; border: 1px solid #ffffff1c; border-color: rgba(255,255,255,.11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+.metas-table .fh-tag { --fh: #aab4c4; color: var(--fh); font-family: 'Montserrat', Arial, sans-serif; font-size: 12px; font-weight: 800; letter-spacing: .02em; line-height: 1.2; margin: 3px auto 0; padding: 1px 5px; max-width: 96px; width: max-content; box-sizing: border-box; border-radius: 4px; background: #0008; border: 1px solid #ffffff1c; border-color: rgba(255,255,255,.11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+.metas-table .fh-tag.fh-longo { font-size: 10.5px; letter-spacing: 0; padding: 1px 4px; }
 .metas-table .hora-inp.cell-ok ~ .fh-tag { color: #5dffaa; border-color: rgba(0,232,122,.35); }
 .metas-table .hora-inp.cell-fail ~ .fh-tag { color: #ff8a8a; border-color: rgba(255,77,77,.35); }
 .metas-table .hora-inp.cafe ~ .fh-tag { color: #ffc640; border-color: rgba(255,179,0,.35); }
@@ -6148,7 +6149,7 @@ function buildTurnoTable(c,turno,chave){
       // nome do funcionário embaixo do número (do apontamento por equipe ou do campo direto)
       const nomeEx=_funcHoraExibT(rd,campo); const showF=displayVal!=='';
       // a cor do nome acompanha a cor da hora (verde bateu, vermelho não bateu, roxo parada, amarelo café) — pelo CSS .fh-tag
-      const funcHtml=(nomeEx&&showF)?`<div class="fh-tag" title="${esc(nomeEx)}">${esc(nomeEx)}</div>`:'';
+      const nomeCt=_nomeCurtoT(nomeEx); const funcHtml=(nomeEx&&showF)?`<div class="fh-tag${nomeCt.length>10?' fh-longo':''}" title="${esc(nomeEx)}">${esc(nomeCt)}</div>`:'';
       const trocaIni=_trocasRd(rd).find(t=>t.h===campo);
       const trocaAttr=trocaIni?` class="troca-ini" title="Troca de peça: a partir daqui vale a peça ${esc(trocaIni.cod||'—')}${trocaIni.meta?' (meta '+esc(String(trocaIni.meta))+'/h)':''}"`:'';
       // contagem automática (robô mandando dados): o número vem do contador e não se digita;
@@ -6225,6 +6226,15 @@ function _funcHoraCredT(rd,campo){
   const eq=rd['eqp_'+campo];
   if(eq && Array.isArray(eq.presentes) && eq.presentes.length===1) return eq.presentes[0];
   return null;
+}
+// 15/12/2026: nome comprido na célula vira "PRIMEIRO S." (GABRIELLA FAVARO → GABRIELLA F.); o nome inteiro fica no title.
+// Várias pessoas na mesma hora: só o primeiro nome de cada uma. Nome de uma palavra só e muito comprido: corta com "…" no CSS.
+function _nomeCurtoT(txt){
+  const pes = String(txt || '').split(',').map(x => x.trim()).filter(Boolean);
+  if(pes.length > 1) return pes.map(x => x.split(/[ ]+/)[0]).join(', ');
+  const p = (pes[0] || '').split(/[ ]+/).filter(Boolean);
+  if(p.length < 2 || (pes[0] || '').length <= 10) return pes[0] || '';
+  return p[0] + ' ' + p.slice(1).filter(w => w.length > 2 || p.length === 2).map(w => w[0].toUpperCase() + '.').join(' ');
 }
 function _funcHoraExibT(rd,campo){
   const f=rd['func_'+campo]; if(f) return f;
