@@ -2996,7 +2996,40 @@ const ROBOS = [600,601,602,603,604,605,606,607,608,609,610,611];
 // 06:00 e 07:00 entraram em 12/10/2026 (meta cheia, todos os dias). Dias anteriores continuam começando às 08:00.
 const HORAS_CEDO  = ["06:00","07:00"];
 const HORAS_CEDO_DESDE = new Date(2026, 9, 12); // 12/10/2026
-const HORAS_DIA   = [...HORAS_CEDO,"08:00","09:00","09:30","10:00","11:00","12:00","13:00","14:00","14:30","15:00","16:00","17:00"];
+// ===== HORÁRIO NOVO (16/12/2026, escala 5x2) =====
+// Colunas da Meta Diária dos robôs desde 16/12/2026, de segunda a sexta iguais. O rótulo é o FIM do intervalo e a meta
+// segue os MINUTOS da coluna: 11:24 = 10:00 às 11:24 = 84 min = 1,4 × a meta/h; 08:00 = 07:24 às 08:00 = 36 min = 0,6 ×.
+// Dias anteriores ficam com as colunas antigas. O Mapa (outras máquinas) usa MAPA_HORAS_* e não mudou.
+const HORARIO_NOVO_DESDE = 20261216;
+const HORAS_NOVAS_MIN = {"08:00":36,"09:00":60,"09:30":30,"10:00":30,"11:24":84,"12:24":60,"13:24":60,"14:30":66,"15:30":60,"16:24":54,"17:24":60,"18:24":60,"19:24":60,"20:46":82};
+const HORAS_DIA_NOVO     = ["08:00","09:00","09:30","10:00","11:24","12:24","13:24","14:30","15:30","16:24"];
+const HORAS_NOITE_NOVO   = ["17:24","18:24","19:24","20:46"];
+const HORAS_DIA_ANTIGO   = ["08:00","09:00","09:30","10:00","11:00","12:00","13:00","14:00","14:30","15:00","16:00","17:00"];
+const HORAS_NOITE_ANTIGO = ["18:00","19:00","21:00","22:00"];   // 20:00 = janta, não tem produção
+// HORAS_DIA / HORAS_NOITE = TODAS as colunas que já existiram: servem para SOMAR. Para MOSTRAR use horasDiaPara / horasNoitePara / horasDoDia.
+const HORAS_DIA   = [...HORAS_CEDO, ...new Set([...HORAS_DIA_ANTIGO, ...HORAS_DIA_NOVO])].sort();
+const HORAS_NOITE = [...new Set([...HORAS_NOITE_ANTIGO, ...HORAS_NOITE_NOVO])].sort();
+// "2026_11_16" (mês começa em 0) → 20261216; sem data = hoje
+function _numDia(chave){
+  const p = String(chave || '').split('_').map(Number), d = new Date();
+  return (p.length === 3 && !p.some(isNaN)) ? p[0]*10000 + (p[1]+1)*100 + p[2] : d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
+}
+function horarioNovo(chave){ return _numDia(chave) >= HORARIO_NOVO_DESDE; }
+function horasNoitePara(chave){ return horarioNovo(chave) ? HORAS_NOITE_NOVO : HORAS_NOITE_ANTIGO; }
+function horasDoDia(chave){ return [...horasDiaPara(chave), ...horasNoitePara(chave)]; }
+// todas as colunas usadas numa lista de dias (gráficos por hora); lista vazia = as de hoje
+function horasDosDias(chaves){
+  const l = (chaves && chaves.length) ? chaves : [''], s = new Set();
+  l.forEach(ch => horasDoDia(ch).forEach(h => s.add(h)));
+  return [...HORAS_DIA, ...HORAS_NOITE].filter(h => s.has(h));
+}
+// última coluna que já fechou agora (dia de hoje); antes da primeira, devolve a primeira
+function _horaFechadaAgora(){
+  const n = new Date(), a = String(n.getHours()).padStart(2,'0') + ':' + String(n.getMinutes()).padStart(2,'0'), hs = horasDoDia('');
+  return hs.filter(h => h <= a).pop() || hs[0];
+}
+// coluna que está correndo agora (hoje); fora do turno = ''
+function _horaCorrendoAgora(){ const c = _cntSlot(new Date()); return c ? _horaDoCampo(c) : ''; }
 // Horários que devem contar meia meta (:30 naturalmente + horas especiais com produção reduzida)
 const HORAS_MEIA_META = ["15:00"];
 // Sextas-feiras A PARTIR desta data não têm o horário 14:30 (turno encerra às 14:00).
@@ -3028,14 +3061,14 @@ function horasDiaPara(chave){
   if(typeof chave === 'string'){
     const p = chave.split('_').map(Number);
     if(p.length === 3 && !p.some(isNaN)){
-      let hs = HORAS_DIA;
+      let hs = horarioNovo(chave) ? [...HORAS_CEDO, ...HORAS_DIA_NOVO] : [...HORAS_CEDO, ...HORAS_DIA_ANTIGO];
       const t = new Date(p[0], p[1], p[2]).getTime();
       if(t < HORAS_CEDO_DESDE.getTime() || (_cedoPausado(t) && !_diaTemCedo(chave))) hs = hs.filter(h => !HORAS_CEDO.includes(h));
-      if(_ehSextaSem1430(p[0], p[1], p[2])) hs = hs.filter(h => h !== '14:30');
+      if(!horarioNovo(chave) && _ehSextaSem1430(p[0], p[1], p[2])) hs = hs.filter(h => h !== '14:30');
       return hs;
     }
   }
-  return HORAS_DIA;
+  const d = new Date(); return horasDiaPara(d.getFullYear() + '_' + d.getMonth() + '_' + d.getDate());   // sem data = hoje
 }
 // True quando a chave "ano_mes_dia" é uma sexta a partir do corte (sem 14:30)
 function _sexta1430Chave(chave){
@@ -3045,7 +3078,14 @@ function _sexta1430Chave(chave){
 }
 // Retorna a meta ajustada para o horário: meia hora (:30) ou hora especial → metade da meta_h.
 // chave (opcional "ano_mes_dia"): nas sextas sem 14:30, o 15:00 conta meta CHEIA.
+// Desde 16/12/2026 a meta segue os minutos da coluna (HORAS_NOVAS_MIN).
 function metaEfetivaHora(h, meta, chave){
+  if(!meta || meta <= 0) return 0;
+  if(horarioNovo(chave)){ const m = HORAS_NOVAS_MIN[h]; return m ? Math.round(meta * m / 60) : meta; }
+  return _metaHoraAntiga(h, meta, chave);
+}
+// regra até 15/12/2026 (e do Mapa, que continua com as horas antigas)
+function _metaHoraAntiga(h, meta, chave){
   if(!meta || meta <= 0) return 0;
   if(h === '15:00' && _sexta1430Chave(chave)) return meta; // sexta: 15:00 meta inteira
   if(HORAS_CAFE.includes(h) && !diaTemCafe(chave)) return Math.round(meta / 2); // 10:00 sem café (desde 16/12/2026) = meia hora
@@ -3055,7 +3095,7 @@ function metaEfetivaHora(h, meta, chave){
 // chave (opcional): nas sextas remove o 14:30 e conta 15:00 cheio.
 function metaTotalDia(meta, chave){
   if(!meta || meta <= 0) return 0;
-  const horas = chave ? horasDiaPara(chave) : HORAS_DIA;
+  const horas = horasDiaPara(chave);
   return horas.reduce((s,h) => s + metaEfetivaHora(h, meta, chave), 0);
 }
 // ===== TROCA DE PEÇA NO MEIO DO DIA (10/11/2026) =====
@@ -3090,7 +3130,7 @@ function _robosPartes(dia){ return ROBOS.flatMap(r => _partesRd((dia && dia[r]) 
 // meta total do turno dia respeitando a troca (sem troca = metaTotalDia de sempre)
 function metaTotalDiaRd(rd, chave){
   if(!_trocasRd(rd).length) return metaTotalDia(parseInt((rd||{}).meta) || 0, chave);
-  const horas = chave ? horasDiaPara(chave) : HORAS_DIA;
+  const horas = horasDiaPara(chave);
   return horas.reduce((s,h) => s + metaEfetivaHora(h, metaRdHora(rd, campoH(h)), chave), 0);
 }
 // "15744 → 15745" (para listas e relatórios que mostram uma linha por dia)
@@ -3104,21 +3144,17 @@ function _ultimaParteRd(rd){ const ts = _trocasRd(rd); return ts.length ? ts[ts.
 function _horaDoCampo(c){ return String(c).slice(1,3) + ':' + String(c).slice(3,5); }
 // Horário do turno dia só para a planilha de Produção (Mapa → Produção, 50 máquinas) — com 09:30 e 14:30 extras
 const MAPA_HORAS_DIA = ["08:00","09:00","09:30","10:00","11:00","12:00","13:00","14:00","14:30","15:00","16:00","17:00"];
-const HORAS_NOITE = ["18:00","19:00","21:00","22:00"];   // 20:00 = janta, não tem produção
+const MAPA_HORAS_NOITE = HORAS_NOITE_ANTIGO;
 const HORAS_CAFE  = ["10:00"];
 // 16/12/2026: acabou o café das 10:00 (lei da escala 5x2). A coluna 10:00 (09:30 às 10:00, só meia hora) vira hora
 // normal com MEIA meta, igual às :30. Dias anteriores continuam com a regra antiga: café, 60% da meta, sempre amarelo.
 const CAFE_FIM = 20261216;
-function diaTemCafe(chave){
-  const p = String(chave || '').split('_').map(Number), d = new Date();
-  const n = (p.length === 3 && !p.some(isNaN)) ? p[0]*10000 + (p[1]+1)*100 + p[2] : d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
-  return n < CAFE_FIM;
-}
+function diaTemCafe(chave){ return _numDia(chave) < CAFE_FIM; }
 function ehCafe(h, chave){ return HORAS_CAFE.includes(h) && diaTemCafe(chave); }
 // Planilha do Mapa: mesma regra, mas lá a sexta continua com 14:30 e 15:00 de meia meta (por isso não passa a data adiante)
 function mapaMetaHora(h, meta, chave){
   if(HORAS_CAFE.includes(h)) return diaTemCafe(chave) ? meta : Math.round(meta / 2);
-  return metaEfetivaHora(h, meta);
+  return _metaHoraAntiga(h, meta);
 }
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 
@@ -5770,7 +5806,7 @@ function _horaAutomatica(key, robo, campo, chave){
 let _ajaCtx = null;
 function _ajaHorasAuto(key, chave, robo){
   const rd = ((((celulas[key]||{}).metas_dias||{})[chave])||{})[robo] || {};
-  return [...horasDiaPara(chave), ...HORAS_NOITE].map(h => campoH(h)).filter(c => rd['auto_' + c] === '1');
+  return horasDoDia(chave).map(h => campoH(h)).filter(c => rd['auto_' + c] === '1');
 }
 // botão "✎ Ajustar produção automática" do topo da Meta Diária: escolhe robô e hora na própria janela
 function abrirAjusteAuto(key, robo, campo){
@@ -6019,10 +6055,10 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && _trocaCtx) 
 function _trocaRender(){
   const m = document.getElementById('modalTrocaPeca'); const rd = _trocaLinha(); if(!m || !rd) return;
   const {robo, chave} = _trocaCtx, ts = _trocasRd(rd), usadas = new Set(ts.map(t => t.h));
-  const horas = [...horasDiaPara(chave), ...HORAS_NOITE];
+  const horas = horasDoDia(chave);
   const p = chave.split('_').map(Number), hoje = new Date();
   const ehHoje = p[0] === hoje.getFullYear() && p[1] === hoje.getMonth() && p[2] === hoje.getDate();
-  const cAgora = campoH(String(hoje.getHours()).padStart(2,'0') + ':00');
+  const cAgora = campoH(_horaCorrendoAgora() || _horaFechadaAgora());
   const livres = horas.slice(1).filter(h => !usadas.has(campoH(h)));
   // sugestão: a hora de agora (hoje) ou a primeira depois da última hora lançada
   let sug = ehHoje ? livres.find(h => campoH(h) >= cAgora) : null;
@@ -6065,7 +6101,7 @@ function _trocaPrev(){
   const el = document.getElementById('trocaPrev'), sel = document.getElementById('trocaHora'), rd = _trocaLinha();
   if(!el || !sel || !rd) return;
   const h = sel.value, prox = _trocasRd(rd).find(t => t.h > h), fim = prox ? prox.h : 'h9999';
-  const todas = [...horasDiaPara(_trocaCtx.chave), ...HORAS_NOITE];
+  const todas = horasDoDia(_trocaCtx.chave);
   const horas = todas.filter(x => campoH(x) >= h && campoH(x) < fim);
   const anteriores = todas.filter(x => campoH(x) < h), cAnt = anteriores.length ? campoH(anteriores[anteriores.length-1]) : 'h0000';
   const lanc = horas.filter(x => parseCelVal(rd[campoH(x)] || '').num > 0);
@@ -6162,7 +6198,7 @@ function buildTurnoTable(c,turno,chave){
   const data=(c.metas_dias&&c.metas_dias[chave])?c.metas_dias[chave]:{};
   const podeEditar = isAdmin || isAdminMetas;
   const ro=!podeEditar?'readonly':'';
-  const HORAS=turno==='dia'?horasDiaPara(chave):HORAS_NOITE;
+  const HORAS=turno==='dia'?horasDiaPara(chave):horasNoitePara(chave);
   const isNoite=turno==='noite';
   const subLabel=isNoite?'Sub Noite':'Sub Dia';
   const subClass=isNoite?'sub-noite-val':'sub-dia-val';
@@ -6719,7 +6755,7 @@ function renderMetasDiaria(){
     <div style="margin-bottom:6px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
         <span style="font-size:15px">☀</span>
-        <span style="font-size:12px;font-weight:800;color:#ffb300;letter-spacing:0.1em;text-transform:uppercase">Turno Dia — ${horasDiaPara(chave)[0]} às 17:00</span>
+        <span style="font-size:12px;font-weight:800;color:#ffb300;letter-spacing:0.1em;text-transform:uppercase">Turno Dia — ${horasDiaPara(chave)[0]} às ${horasDiaPara(chave).slice(-1)[0]}</span>
       </div>
       ${buildTurnoTable(c,'dia',chave)}
       <div class="metas-carousel" id="carDia">
@@ -6729,11 +6765,11 @@ function renderMetasDiaria(){
     <div style="margin-top:24px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
         <span style="font-size:15px">🌙</span>
-        <span style="font-size:12px;font-weight:800;color:#a78bfa;letter-spacing:0.1em;text-transform:uppercase">Turno Noite — 18:00 às 22:00</span>
+        <span style="font-size:12px;font-weight:800;color:#a78bfa;letter-spacing:0.1em;text-transform:uppercase">Turno Noite — ${horasNoitePara(chave)[0]} às ${horasNoitePara(chave).slice(-1)[0]}</span>
       </div>
       ${buildTurnoTable(c,'noite',chave)}
       <div class="metas-carousel" id="carNoite">
-        ${_renderCarrossel(HORAS_NOITE,(c.metas_dias&&c.metas_dias[chave])||{},true,'Sub Noite','#a78bfa','sub-noite',isAdmin,podeEditar,selected,chave)}
+        ${_renderCarrossel(horasNoitePara(chave),(c.metas_dias&&c.metas_dias[chave])||{},true,'Sub Noite','#a78bfa','sub-noite',isAdmin,podeEditar,selected,chave)}
       </div>
     </div>
     <div class="mf-ocultar" style="margin-top:20px;background:#ffb30015;border:2px solid #ffb30050;border-radius:14px;padding:20px 28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
@@ -6867,7 +6903,7 @@ function _ppmRenderLista(){
   }
   const maxTotal=Math.max(...codigos.map(c=>dados[c].total),1);
   const corAcento = per.modo==='ano' ? '#3d9eff' : '#00e87a';
-  const HORAS=[...HORAS_DIA,...HORAS_NOITE];
+  const HORAS=horasDosDias([...new Set(codigos.flatMap(c=>Object.keys(dados[c].porDia)))]);
   return codigos.map(cod=>{
     const d=dados[cod]; const total=d.total; const pct=Math.round(total/maxTotal*100);
     let sparkBars='', sparkLabel='';
@@ -6945,7 +6981,7 @@ function _ppmAbrirDetalhe(cod){
     kpi('Robôs', String(robosOrd.length), robosOrd.length===1?'único robô':'robôs envolvidos', '#a78bfa')
   ].filter(Boolean).join('');
 
-  const HORAS=[...HORAS_DIA,...HORAS_NOITE];
+  const HORAS=horasDosDias(Object.keys(d.porDia));
   const mxH=Math.max(...HORAS.map(h=>d.porHora[h]||0),1);
   const hbars=HORAS.map(h=>{
     const v=d.porHora[h]||0;
@@ -7175,7 +7211,7 @@ function calcDesgaste(key, ate){
       if(val<=0) return;
       // Cria data da hora
       const hNum = parseInt(h.split(':')[0]);
-      const dataHora = new Date(parseInt(p[0]), parseInt(p[1]), parseInt(p[2]), hNum, 0);
+      const dataHora = new Date(parseInt(p[0]), parseInt(p[1]), parseInt(p[2]), hNum, horarioNovo(chave) ? parseInt(h.split(':')[1]) : 0);
       if(dataHora >= dataTroca && (!ate || dataHora < ate)) total += val;
     });
   });
@@ -8294,7 +8330,12 @@ function _projDesenha(restanteSim, E){
 // Meta da hora segue o site: metaEfetivaHora (meia meta no :30 e às 15:00, sexta sem 14:30, 06/07 desde 12/10/2026).
 let _painelMes = null, _pnTurnosAberto = false, _pnTurnosEdit = null;
 function _pnTodasHoras(){ return [...HORAS_DIA, ...HORAS_NOITE]; }
-function _pnHorasDia(chave){ return [...horasDiaPara(chave), ...HORAS_NOITE]; }
+function _pnHorasDia(chave){ return horasDoDia(chave); }
+// valor do dia na coluna que cobre a hora h: dias com colunas diferentes (antes e depois de 16/12/2026) ficam comparáveis
+function _pnValEquiv(dd, ch, r, h){
+  const hs = _pnHorasDia(ch), x = hs.includes(h) ? h : HORAS_CEDO.includes(h) ? null : hs.find(y => y >= h); if(!x) return 0;
+  const rd = dd[r] || dd[String(r)]; return rd ? parseCelVal(rd[campoH(x)] || '').num : 0;
+}
 function _pnIdx(h){ return _pnTodasHoras().indexOf(h); }
 function _pnMetaCel(){ const k = metaApKey(); return k ? celulas[k] : null; }
 function _pnChave(d){ return d.getFullYear()+'_'+d.getMonth()+'_'+d.getDate(); }
@@ -8305,14 +8346,14 @@ function _pnTurnosEstimados(md){
   const dias = [];
   for(let i = 1; i <= 90 && dias.length < 20; i++){
     const d = new Date(hoje); d.setDate(d.getDate()-i); if(!_pnUtil(d)) continue;
-    const dd = md[_pnChave(d)]; if(dd && ROBOS.some(r => _pnRoboProd(dd[r] || dd[String(r)]))) dias.push(dd);
+    const dd = md[_pnChave(d)]; if(dd && ROBOS.some(r => _pnRoboProd(dd[r] || dd[String(r)]))) dias.push([dd, _pnChave(d)]);
   }
   const H = _pnTodasHoras(), out = {};
   ROBOS.forEach(r => {
     const idx = [];
     H.forEach((h, i) => {
       if(!dias.length) return;
-      const n = dias.filter(dd => { const rd = dd[r] || dd[String(r)]; return rd && parseCelVal(rd[campoH(h)] || '').num > 0; }).length;
+      const n = dias.filter(([dd, ch]) => _pnValEquiv(dd, ch, r, h) > 0).length;
       if(n / dias.length >= 0.4) idx.push(i);
     });
     if(!idx.length){ out[r] = null; return; }
@@ -8422,7 +8463,7 @@ function _prbDiaRobo(ch, dd, r){
   const rd = dd[r] || dd[String(r)]; if(!rd || typeof rd !== 'object') return null;
   const meta = parseInt(rd.meta) || 0, hs = [];
   let total = 0, ms = 0, pm = 0, ok = 0, hm = 0; const pes = {};
-  [...horasDiaPara(ch), ...HORAS_NOITE].forEach(h => {
+  horasDoDia(ch).forEach(h => {
     const campo = campoH(h), v = parseCelVal(rd[campo] || '').num; if(v <= 0) return;
     const mh = _funcMetaHoraT(h, meta, ch);
     const quem = _funcHoraExibT(rd, campo);
@@ -8466,8 +8507,9 @@ function _prbLotes(r){
   return lotes;
 }
 // Momento (Date) do início do 1º apontamento e do fim do último apontamento de um lote
-function _prbInicio(l){ const d = new Date(l.ini); const m = _prbMin(l.iniH); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
-function _prbFimTs(l){ const d = new Date(l.fim); const m = _prbMin(l.fimH) + (l.fimH.endsWith(':30') ? 30 : 60); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
+// dias novos: rótulo = fim da coluna, então o começo é o rótulo menos os minutos dela
+function _prbInicio(l){ const d = new Date(l.ini); const m = _prbMin(l.iniH) - (horarioNovo(_pnChave(d)) ? (HORAS_NOVAS_MIN[l.iniH] || 60) : 0); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
+function _prbFimTs(l){ const d = new Date(l.fim); const m = _prbMin(l.fimH) + (horarioNovo(_pnChave(d)) ? 0 : l.fimH.endsWith(':30') ? 30 : 60); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
 function _prbIntervalo(a, b){
   const min = Math.max(0, Math.round((b - a) / 60000));
   if(min < 60) return min + ' min';
@@ -8504,8 +8546,12 @@ const _cnt = { sb: null }; // cliente Supabase (Realtime), criado só quando pre
 function _cntHojeISO(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function _cntChave(iso){ const p = iso.split('-').map(Number); return p[0] + '_' + (p[1] - 1) + '_' + p[2]; }
 // coluna da Meta Diária de um horário — mesma regra da função tremps_slot do banco
+// Desde 16/12/2026. Folga nas pontas para não perder peça: antes das 07:24 entra na 08:00 e depois das 20:46 (até 22:00) entra na 20:46.
+const CNT_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,684,'h1124'],[684,744,'h1224'],
+  [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1320,'h2046']];
 function _cntSlot(d){
   const m = d.getHours() * 60 + d.getMinutes();
+  if(horarioNovo(_pnChave(d))){ const n = CNT_SLOTS_NOVO.find(x => m >= x[0] && m < x[1]); return n ? n[2] : null; }
   if(d.getDay() === 5 && m >= 840 && m < 900) return 'h1500'; // sexta sem 14:30: o 15:00 cobre 14:00–15:00
   const S = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,660,'h1100'],[660,720,'h1200'],
              [720,780,'h1300'],[780,840,'h1400'],[840,870,'h1430'],[870,900,'h1500'],[900,960,'h1600'],[960,1020,'h1700'],[1020,1080,'h1800'],[1080,1140,'h1900'],[1200,1260,'h2100'],[1260,1320,'h2200']];
@@ -8513,8 +8559,8 @@ function _cntSlot(d){
 }
 // intervalo de uma coluna, para o título ("08:00–09:00")
 function _cntIntervalo(h, chave){
-  const cols = [...horasDiaPara(chave), ...HORAS_NOITE], i = cols.indexOf(h);
-  const ant = h === '21:00' ? '20:00' : (i > 0 ? cols[i - 1] : String(parseInt(h) - 1).padStart(2, '0') + ':00');
+  const cols = horasDoDia(chave), i = cols.indexOf(h);
+  const ant = (h === '08:00' && horarioNovo(chave)) ? '07:24' : h === '21:00' ? '20:00' : (i > 0 ? cols[i - 1] : String(parseInt(h) - 1).padStart(2, '0') + ':00');
   return ant + '–' + h;
 }
 function _cntCarregaLib(){
@@ -8700,7 +8746,7 @@ function renderHistMetas(){
         grpAtual = campo;
         const tot = _hm.robo ? (_hm.totSlot[_hm.robo + '|' + campo] || 0) : robosDia.reduce((s, r) => s + (_hm.totSlot[r + '|' + campo] || 0), 0);
         const hr = campo === 'fora' ? '' : campo.slice(1, 3) + ':' + campo.slice(3);
-        h += `<div class="hm-grp"><div><b>${campo === 'fora' ? 'Fora do horário' : 'Coluna ' + hr}</b> <span>${campo === 'fora' ? 'janta, antes das 05:00 ou depois das 22:00' : 'das ' + esc(_cntIntervalo(hr, chave)).replace('–', ' às ')}</span></div><em>${tot.toLocaleString('pt-BR')} peça${tot === 1 ? '' : 's'}</em></div>`;
+        h += `<div class="hm-grp"><div><b>${campo === 'fora' ? 'Fora do horário' : 'Coluna ' + hr}</b> <span>${campo === 'fora' ? (horarioNovo(chave) ? '' : 'janta, ') + 'antes das 05:00 ou depois das 22:00' : 'das ' + esc(_cntIntervalo(hr, chave)).replace('–', ' às ')}</span></div><em>${tot.toLocaleString('pt-BR')} peça${tot === 1 ? '' : 's'}</em></div>`;
       }
       if(ehAj(x)){
         // ajuste do HOST: mostra de quanto para quanto, o motivo e QUANDO foi feito (recebido_em)
@@ -9147,7 +9193,7 @@ function renderPainel(){
   if(isAdmin || isAdminMetas){
     const mc = _pnMetaCel(); const cfg = (mc && mc.turnos_robos) || {};
     const est = _pnTurnosEstimados((mc && mc.metas_dias) || {});
-    const opts = sel => _pnTodasHoras().map(h => `<option ${h === sel ? 'selected' : ''}>${h}</option>`).join('');
+    const opts = sel => _pnTodasHoras().filter(h => h === sel || HORAS_CEDO.includes(h) || horasDoDia('').includes(h)).map(h => `<option ${h === sel ? 'selected' : ''}>${h}</option>`).join('');
     turnosHTML = `<details class="pn-box pn-turnos" ${_pnTurnosAberto ? 'open' : ''} ontoggle="_pnTurnosAberto=this.open">
       <summary class="pn-box-t">⚙ Turnos dos robôs <em>em que horário cada robô roda — entra no cálculo da meta</em></summary>
       <div class="pn-tg">${ROBOS.map(r => {
@@ -9164,7 +9210,7 @@ function renderPainel(){
   }
 
   mp.innerHTML = `<div class="pn">
-    <div class="pn-top"><div><div class="pn-tit">🎯 Painel</div><div class="pn-sub">Meta de segunda a sexta, das 06:00 às 22:00, só nas horas em que cada robô roda</div></div>
+    <div class="pn-top"><div><div class="pn-tit">🎯 Painel</div><div class="pn-sub">Meta de segunda a sexta, das ${horasDoDia('')[0]} às ${horasDoDia('').slice(-1)[0]}, só nas horas em que cada robô roda</div></div>
       <div class="pn-sel"><div class="date-sel"><label>Mês</label><select onchange="_pnSetMes('mes',this.value)">${mesesOpts}</select></div>
       <div class="date-sel"><label>Ano</label><select onchange="_pnSetMes('ano',this.value)">${anosOpts}</select></div></div></div>
     <div class="pn-heros">${cardDia}${cardMes}</div>
@@ -9509,13 +9555,13 @@ function renderRelatorio(){
         });
         const rows2 = ROBOS.map(robo=>{
           let atingiu=0, naoAtingiu=0, ajuste=0, cod='—';
-          diasMes2.forEach(([,dia])=>{
+          diasMes2.forEach(([chD,dia])=>{
             const rd=dia[robo]||{};
             if(rd.cod&&rd.cod!=='—') cod=rd.cod;
             _trocasRd(rd).forEach(t=>{ if(t.cod) cod=t.cod; });
             [...HORAS_DIA,...HORAS_NOITE].forEach(h=>{
               const v=parseCelVal((rd[campoH(h)])||'').num;
-              const meta=metaRdHora(rd,campoH(h));
+              const _mb=metaRdHora(rd,campoH(h)), meta=horarioNovo(chD)?metaEfetivaHora(h,_mb,chD):_mb; // colunas novas: meta pelos minutos
               if(v<=0||meta<=0) return;
               if(_ehAjusteT(rd[campoH(h)])){ ajuste++; return; } // parada justificada: fora da conta de metas
               if(v>=meta) atingiu++; else naoAtingiu++;
@@ -9639,7 +9685,7 @@ function renderEquipesRobo(key){
 
   const rd=(md[selChave]&&md[selChave][roboNum])||{};
   const horas=[...HORAS_DIA,...HORAS_NOITE];
-  const hNow=String(new Date().getHours()).padStart(2,'0')+':00';
+  const hNow=_horaCorrendoAgora();
   const horaAtual=ehHoje&&horas.includes(hNow)?hNow:null;
   const linhas=horas.map(h=>{
     const eq=rd['eqp_'+campoH(h)];
@@ -9964,7 +10010,7 @@ let _dashSim = null;   // {dados, hora} enquanto o dashboard simulado está aber
 let _sd = null;        // {hora, robos: {'600': {cod, meta, v: {h0800: '40'}}}}
 const SD_KEY = 'tremps_sim_dash';
 function _sdChave(){ return _dashGetChave(); }
-function _sdHoras(){ return [...horasDiaPara(_sdChave()), ...HORAS_NOITE]; }
+function _sdHoras(){ return horasDoDia(_sdChave()); }
 function _sdRobos(){ return Object.keys(celulas).filter(k => getCellTipo(k) === 'robo').sort(); }
 function _sdCarrega(){
   if(!_sd){ try{ _sd = JSON.parse(localStorage.getItem(SD_KEY) || 'null'); }catch(_){ _sd = null; } }
@@ -10110,21 +10156,24 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && _dashSim) s
 // Robô sem contagem automática aparece como MANUAL, com o que foi lançado na Meta Diária.
 const VV_SLOTS = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,660,'h1100'],[660,720,'h1200'],
   [720,780,'h1300'],[780,840,'h1400'],[840,870,'h1430'],[870,900,'h1500'],[900,960,'h1600'],[960,1020,'h1700'],[1020,1080,'h1800'],[1080,1140,'h1900'],[1200,1260,'h2100'],[1260,1320,'h2200']];
+const VV_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[444,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,684,'h1124'],[684,744,'h1224'],
+  [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1246,'h2046']];
+function _vvSlots(d){ return horarioNovo(_vvChave(d)) ? VV_SLOTS_NOVO : VV_SLOTS; }
 const _vv = { on: false, modo: 'real', solo: false, tot: {}, rows: {}, ids: null, ult: [], flash: {}, canal: null, vivo: false, timers: [], sig: '', carregando: false, erro: '', sim: null, cache: {} };
 function _vvBase(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function _vvMk(d, a, b, c){ const b0 = _vvBase(d).getTime(); return {campo: c, ini: new Date(b0 + a * 60000), fim: new Date(b0 + b * 60000)}; }
 // coluna da Meta Diária em andamento (mesma regra do banco: tremps_slot / _cntSlot), com início e fim
 function _vvSlotDe(d){
   const m = d.getHours() * 60 + d.getMinutes();
-  if(d.getDay() === 5 && m >= 840 && m < 900) return _vvMk(d, 840, 900, 'h1500');   // sexta sem 14:30
-  const s = VV_SLOTS.find(x => m >= x[0] && m < x[1]); return s ? _vvMk(d, s[0], s[1], s[2]) : null;
+  if(!horarioNovo(_vvChave(d)) && d.getDay() === 5 && m >= 840 && m < 900) return _vvMk(d, 840, 900, 'h1500');   // sexta sem 14:30
+  const s = _vvSlots(d).find(x => m >= x[0] && m < x[1]); return s ? _vvMk(d, s[0], s[1], s[2]) : null;
 }
 function _vvSlotCampo(d, campo){
-  if(d.getDay() === 5 && campo === 'h1500') return _vvMk(d, 840, 900, 'h1500');
-  if(d.getDay() === 5 && campo === 'h1430') return null;
-  const s = VV_SLOTS.find(x => x[2] === campo); return s ? _vvMk(d, s[0], s[1], s[2]) : null;
+  if(!horarioNovo(_vvChave(d)) && d.getDay() === 5 && campo === 'h1500') return _vvMk(d, 840, 900, 'h1500');
+  if(!horarioNovo(_vvChave(d)) && d.getDay() === 5 && campo === 'h1430') return null;
+  const s = _vvSlots(d).find(x => x[2] === campo); return s ? _vvMk(d, s[0], s[1], s[2]) : null;
 }
-function _vvProxSlot(d){ const m = d.getHours() * 60 + d.getMinutes(), s = VV_SLOTS.find(x => x[0] > m); return s ? _vvMk(d, s[0], s[1], s[2]) : null; }
+function _vvProxSlot(d){ const m = d.getHours() * 60 + d.getMinutes(), s = _vvSlots(d).find(x => x[0] > m); return s ? _vvMk(d, s[0], s[1], s[2]) : null; }
 function _vvNow(){
   const S = _vv.sim; if(_vv.modo !== 'sim' || !S) return Date.now();
   return S.pausado ? S.tPausa : S.tv0 + (Date.now() - S.tr0) * S.vel;
@@ -10180,8 +10229,8 @@ function _vvNovo(x){
   if(!x || !x.data_hora || _vv.modo !== 'real' || !_vv.on) return;
   if(_vv.ids){ if(_vv.ids.has(x.id)) return; _vv.ids.add(x.id); }
   const d = new Date(x.data_hora); if(_hmIsoDe(d) !== _hmIsoDe(new Date())) return;
-  const rn = String(x.robo).replace(/\D/g, ''), p = parseInt(x.pecas) || 0, sl = _vvSlotDe(d);
-  if(sl){ const o = (_vv.tot[rn] = _vv.tot[rn] || {}); o[sl.campo] = (o[sl.campo] || 0) + p; }
+  const rn = String(x.robo).replace(/\D/g, ''), p = parseInt(x.pecas) || 0, cpN = _cntSlot(d);   // mesma coluna que o banco usa
+  if(cpN){ const o = (_vv.tot[rn] = _vv.tot[rn] || {}); o[cpN] = (o[cpN] || 0) + p; }
   if(x.obs !== 'AJUSTE HOST'){ _vvAddRow(_vv.rows, x); (_vv.rows[rn] || []).sort((a, b) => a.t - b.t); _vvEvento(rn, d.getTime(), p); }
   _vvTick();
 }
@@ -10331,7 +10380,7 @@ function _vvCopiarLink(){
 function _vvCalc(rn, now, sl, chave, md){
   const rd = md[rn] || {}, c = celulas[rn] || {}, auto = _vvAuto(rn, rd);
   const tot = _vv.tot[rn] || {}, val = cp => (tot[cp] != null ? tot[cp] : parseCelVal(rd[cp] || '').num);
-  let hoje = 0; [...horasDiaPara(chave), ...HORAS_NOITE].forEach(h => { hoje += val(campoH(h)); });
+  let hoje = 0; horasDoDia(chave).forEach(h => { hoje += val(campoH(h)); });
   const nm = String(c.nome || ''), marca = /fanuc/i.test(nm) ? 'FANUC' : /kuka/i.test(nm) ? 'KUKA' : 'ROBÔ';
   const o = {rn, auto, hoje, marca, cod: '', cnt: 0, meta: 0, aj: false, ajTxt: '', cafe: false, ticks: [], gap: null, desde: null, proj: null, frac: 0, st: null};
   const cp = sl ? sl.campo : null;
@@ -10416,7 +10465,7 @@ function _vvTick(){
     if(g._h !== antes || g._fk !== fk){ g._fk = fk; if(g.firstElementChild) _fitGeralEm(g, g.firstElementChild); }
   }
   // horas do dia
-  const cols = [...horasDiaPara(chave), ...HORAS_NOITE];
+  const cols = horasDoDia(chave);
   _vvSet(q('strip'), cols.map(h => {
     const cp = campoH(h), s2 = _vvSlotCampo(now, cp), atual = sl && sl.campo === cp;
     let t = 0, m = 0;
@@ -10630,7 +10679,7 @@ function _dashGetHoraCheia(){
   const m = now.getMinutes();
   const s = `${String(h).padStart(2,'0')}:00`;
   const s30 = `${String(h).padStart(2,'0')}:30`;
-  const all = [...horasDiaPara(_dashGetChave()),...HORAS_NOITE]; // sexta: sem 14:30
+  const all = horasDoDia(_dashGetChave()); // sexta: sem 14:30
   // Se passou de :30 na hora atual E existe slot :30, usa o slot :30
   if(m >= 30 && all.includes(s30)) return s30;
   if(all.includes(s)) return s;
@@ -10685,7 +10734,8 @@ function _dashGetHoraRef(){
   const algumTem = _dashRobos.some(k=>!_dashRoboSemValor(k, dados, h));
   if(algumTem) return h;
   // Nenhum robô apontou na :30 — usa a hora cheia anterior (mesma hora, minuto 00)
-  return h.replace(':30', ':00');
+  const _hs = horasDoDia(''), _ant = h.replace(':30', ':00');
+  return _hs.includes(_ant) ? _ant : (_hs[_hs.indexOf(h) - 1] || h);
 }
 let _dashSeqRobos = []; // sequência de robôs com produção pra iterar no carrossel
 let _dashSeqIdx = -1;   // posição na sequência (-1 = sequência não iniciada)
@@ -10948,7 +10998,7 @@ function _dashRenderGeral(op){
   const dados=op.dados||_dashGetDados();
   const horaAtual=op.hora||_dashGetHoraCheia();
   const robosL=op.robos||_dashRobos;
-  const todasHoras=[...horasDiaPara(_dashGetChave()),...HORAS_NOITE]; // sexta: sem 14:30
+  const todasHoras=horasDoDia(_dashGetChave()); // sexta: sem 14:30
   let totalGeral=0;
 
   const linhas=robosL.map(k=>{
@@ -11036,7 +11086,7 @@ function _dashRenderFooter(){
   if(!footer) return;
   const dados=_dashGetDados();
   const horaAtual=_dashGetHoraCheia();
-  footer.innerHTML=[...horasDiaPara(_dashGetChave()),...HORAS_NOITE].map(h=>{ // sexta: sem 14:30
+  footer.innerHTML=horasDoDia(_dashGetChave()).map(h=>{ // sexta: sem 14:30
     const campo=campoH(h);
     const isCafe=ehCafe(h, _dashGetChave());
     const isAtual=h===horaAtual;
@@ -11057,7 +11107,7 @@ function _dashRenderFooter(){
     // Metas atingidas no dia: horas-robô que bateram a meta / horas-robô com meta em que o robô trabalhou
     // (mesma regra das células verdes/vermelhas da tabela: café não conta, hora sem produção não conta)
     let metasOk=0, metasTot=0;
-    horasDiaPara(_dashGetChave()).concat(HORAS_NOITE).forEach(h=>{
+    horasDoDia(_dashGetChave()).forEach(h=>{
       if(ehCafe(h, _dashGetChave())) return;
       ROBOS.forEach(rn=>{
         const rd=dados[rn]||{};
@@ -11219,9 +11269,9 @@ function _mvNovo(x){
   const d = new Date(x.data_hora), iso = _hmIsoDe(d);
   if(iso !== _hmIsoDe(new Date())) return;
   if(_mv.iso !== iso || Date.now() - _mv.t > 120000){ _mvCarregar(); return; }   // virou o dia / faz tempo: relê tudo
-  const sl = _vvSlotDe(d); if(!sl) return;
+  const cpN = _cntSlot(d); if(!cpN) return;
   const rn = String(x.robo).replace(/[^0-9]/g, ''), o = (_mv.tot[rn] = _mv.tot[rn] || {});
-  o[sl.campo] = (o[sl.campo] || 0) + (parseInt(x.pecas) || 0);
+  o[cpN] = (o[cpN] || 0) + (parseInt(x.pecas) || 0);
   _mvAplica();
 }
 function _mvAplica(){
@@ -11359,7 +11409,7 @@ function exportarPDFDia() {
     return `<td style="padding:6px 8px;text-align:center;font-weight:700;background:${isCafe?'#fff3cd':'#fff'};color:${isCafe?'#8a6200':'#000'}">${soma||'—'}</td>`;
   }).join('');
 
-  const horasNoiteHTML = HORAS_NOITE.map(h => {
+  const horasNoiteHTML = horasNoitePara(chave).map(h => {
     const soma = ROBOS.reduce((s,r)=>s+(parseCelVal(((data[r]||{})[campoH(h)])||'').num),0);
     return `<td style="padding:6px 8px;text-align:center;font-weight:700;color:#000">${soma||'—'}</td>`;
   }).join('');
@@ -11454,7 +11504,7 @@ function exportarPDFDia() {
 
   <div class="sec-title">🌙 Totais por Hora — Turno Noite</div>
   <table>
-    <thead><tr>${HORAS_NOITE.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+    <thead><tr>${horasNoitePara(chave).map(h=>`<th>${h}</th>`).join('')}</tr></thead>
     <tbody><tr>${horasNoiteHTML}</tr></tbody>
   </table>
 
@@ -12375,7 +12425,7 @@ const _carStep = 3; // horas por vez
 function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdmin, podeEditar, selected, chave){
   const total = HORAS.length;
   const grupo = HORAS.slice(_carIdx, _carIdx + _carStep);
-  const horaAtual = new Date().getHours();
+  const horaAtual = new Date().getHours(), _corre = horarioNovo(chave) ? _horaCorrendoAgora() : '';
   const ro = !podeEditar ? 'readonly' : '';
 
   const linhas = ROBOS.map(robo=>{
@@ -12395,7 +12445,7 @@ function _renderCarrossel(HORAS, data, isNoite, subLabel, subColor, subId, isAdm
       if(isAjuste){cor='#b46cff';}
       else if(num>0&&meta>0){bg=num>=metaH?'#00e87a18':'#ff4d4d18';cor=num>=metaH?'#00e87a':'#ff4d4d';}
       if(isCafe&&!isAjuste){bg='#ffb30018';cor='#ffb300';}
-      const isAtual = parseInt(h)===horaAtual;
+      const isAtual = horarioNovo(chave) ? h===_corre : parseInt(h)===horaAtual;
       const nomeEx=_funcHoraExibT(rd,campo);
       const funcTag=(num>0&&nomeEx)?`<div title="${esc(nomeEx)}" style="font-size:9px;color:${cor};margin-top:3px;line-height:1.1;max-width:62px;margin-left:auto;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nomeEx)}</div>`:'';
       const auto = rd['auto_'+campo]==='1';  // hora contada pelo robô: não se digita; o toque abre equipe + parada justificada
@@ -12945,7 +12995,7 @@ function mapaRecolorirLinha(chaveM){
   const rd=(mapaDados.metas_dias&&mapaDados.metas_dias[chave]&&mapaDados.metas_dias[chave][chaveM])||{};
   const meta=parseInt(rd.meta)||0;
   const cafeCampos=diaTemCafe(chave)?HORAS_CAFE.map(campoH):[];
-  [...MAPA_HORAS_DIA,...HORAS_NOITE].forEach(h=>{
+  [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE].forEach(h=>{
     const campo=campoH(h);
     const inp=document.getElementById(`mapa-inp-${chaveM}-${campo}`);
     if(!inp) return;
@@ -13006,7 +13056,7 @@ function mapaAbrirApontar(){
   }
   _apHora = null;
   _apLog = [];
-  const horas = [...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const horas = [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   const now = new Date();
   const hhmm = String(now.getHours()).padStart(2,'0')+':00';
   const sugestao = horas.includes(hhmm) ? hhmm : horas[0];
@@ -13107,9 +13157,8 @@ function metaApAbrir(){
   const key=metaApKey();
   if(!key){ showToast('Aba de Metas não encontrada',true); return; }
   _metaApHora=null; _metaApLog=[]; _metaApEditIdx=null; _metaApEquipeSel=null; _metaApMembrosSel=[];
-  const horas=[...HORAS_DIA,...HORAS_NOITE];
-  const agora=new Date();
-  const hh=String(agora.getHours()).padStart(2,'0')+':00';
+  const horas=horasDoDia(getMetasChave(key));
+  const hh=_horaFechadaAgora();
   const sugestao=horas.includes(hh)?hh:horas[0];
   document.getElementById('metaApHoraSel').innerHTML =
     horas.map(h=>`<option value="${h}" ${h===sugestao?'selected':''}>${h}${ehCafe(h)?'  ☕':''}</option>`).join('');
@@ -13516,8 +13565,7 @@ function _eqStatusAtual(eqId){
   const now=new Date();
   const chave=`${now.getFullYear()}_${now.getMonth()}_${now.getDate()}`;
   const dia=celulas[mk].metas_dias[chave]; if(!dia) return {robos:[]};
-  const hAtual=String(now.getHours()).padStart(2,'0')+':00';
-  const campo='eqp_'+campoH(hAtual);
+  const campo='eqp_'+campoH(_horaCorrendoAgora() || _horaFechadaAgora());
   const robos=[];
   ROBOS.forEach(r=>{
     const rd=dia[r]; if(!rd) return;
@@ -14592,7 +14640,7 @@ let _metaApLastEquipeId = null;
 // e a "última equipe do robô" não carrega de 06/07 para as outras horas (nem o contrário).
 const EQ_CEDO_ID = 'emrtksk7ztayk25';
 const EQ_CEDO_HORAS = ['06:00','07:00'];
-const EQ_CEDO_TAMBEM = ['13:00'];   // nessa hora ela aparece junto com as outras equipes (pedido de 23/10/2026)
+const EQ_CEDO_TAMBEM = ['13:00','13:24'];   // nessa hora ela aparece junto com as outras equipes (pedido de 23/10/2026)
 function _eqCedoAtiva(){ return !!(equipesData && Array.isArray(equipesData.lista) && equipesData.lista.some(e=>e.id===EQ_CEDO_ID)); }
 function _eqHoraCedo(h){ return EQ_CEDO_HORAS.includes(h); }
 function _eqListaDaHora(h, selId){
@@ -14817,7 +14865,7 @@ function mapaUpdateData(campo,valor){
 function mapaBuildTurnoTableProducao(turno,chave,maquinas){
   const podeEditar = isMapaAdmin || isMapaHost || isMapaApontar;
   const ro=!podeEditar?'readonly':'';
-  const HORAS=turno==='dia'?MAPA_HORAS_DIA:HORAS_NOITE;
+  const HORAS=turno==='dia'?MAPA_HORAS_DIA:MAPA_HORAS_NOITE;
   const isNoite=turno==='noite';
   const subClass=isNoite?'sub-noite-val':'sub-dia-val';
   const subId=isNoite?'mapa-sub-noite':'mapa-sub-dia';
@@ -14848,7 +14896,7 @@ function mapaBuildTurnoTableProducao(turno,chave,maquinas){
       return`<td ${tdStyle}><input id="mapa-inp-${chaveM}-${campo}" type="text" class="hora-inp${cc?' '+cc:''}" value="${esc(String(displayVal))}" placeholder="—" ${ro} onchange="mapaHandleMetasInput('${chaveM}','${campo}',this.value)"></td>`;
     }).join('');
     const subRow=HORAS.reduce((s,h)=>s+(parseCelVal((data[chaveM]?.[campoH(h)])||'').num),0);
-    const totalG=isNoite?([...MAPA_HORAS_DIA,...HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((data[chaveM]?.[campoH(h)])||'').num),0)):null;
+    const totalG=isNoite?([...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((data[chaveM]?.[campoH(h)])||'').num),0)):null;
     // Campo editável do número da máquina (só o rótulo, a chave de dados é fixa)
     const maqCell = podeEditar
       ? `<td class="robo-label" style="padding:2px 4px"><input type="text" value="${esc(nomeM)}" placeholder="#" title="Número da máquina" style="width:100%;background:transparent;border:1px solid #2a3040;border-radius:4px;color:#00e87a;font-weight:900;font-size:12px;font-family:'Courier New',monospace;text-align:center;padding:3px 2px" onchange="mapaSetNomeMaquina('${chaveM}',this.value)"></td>`
@@ -14871,7 +14919,7 @@ function mapaBuildTurnoTableProducao(turno,chave,maquinas){
     return`<td style="color:${cor};font-weight:800;font-size:12px;background:${bg}">${soma>0?soma:'—'}</td>`;
   }).join('');
   const subTotalTurno=maquinas.filter(m=>m).reduce((sum,m)=>sum+HORAS.reduce((s,h)=>s+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0);
-  const totalGeralRod=isNoite?maquinas.filter(m=>m).reduce((sum,m)=>sum+[...MAPA_HORAS_DIA,...HORAS_NOITE].reduce((s,h)=>s+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0):null;
+  const totalGeralRod=isNoite?maquinas.filter(m=>m).reduce((sum,m)=>sum+[...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE].reduce((s,h)=>s+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0):null;
 
   return`<div class="metas-table-wrap mapa-table-wrap"><table class="metas-table">
     <thead><tr>
@@ -14929,7 +14977,7 @@ function mapaAtualizarTotaisProducao(){
     const chaveM = maq || `__slot_${idx}`;
     const rd = data[chaveM]||{};
     const subDia = MAPA_HORAS_DIA.reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0);
-    const subNoite = HORAS_NOITE.reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0);
+    const subNoite = MAPA_HORAS_NOITE.reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0);
     const elDia = document.getElementById(`mapa-sub-dia-${chaveM}`);
     const elNoite = document.getElementById(`mapa-sub-noite-${chaveM}`);
     if(elDia){ elDia.textContent=subDia>0?subDia:'—'; elDia.style.color=subDia>0?'#00e87a':'#4a5568'; }
@@ -14975,7 +15023,7 @@ function renderMapaProducaoTabela(force){
   const data=(mapaDados.metas_dias&&mapaDados.metas_dias[chave])?mapaDados.metas_dias[chave]:{};
   const maquinas = maquinasSlots; // todas as chaves fixas (t_0..t_49 ou s_0..s_7)
   const totalDia=maquinas.reduce((s,m)=>s+MAPA_HORAS_DIA.reduce((ss,h)=>ss+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0);
-  const totalNoite=maquinas.reduce((s,m)=>s+HORAS_NOITE.reduce((ss,h)=>ss+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0);
+  const totalNoite=maquinas.reduce((s,m)=>s+MAPA_HORAS_NOITE.reduce((ss,h)=>ss+(parseCelVal(((data[m]||{})[campoH(h)])||'').num),0),0);
   const totalG=totalDia+totalNoite;
   const diasOpts=Array.from({length:31},(_,i)=>i+1).map(d=>`<option value="${d}" ${d===dia?'selected':''}>${String(d).padStart(2,'0')}</option>`).join('');
   const mesesOpts=MESES.map((m,i)=>`<option value="${i}" ${i===mes?'selected':''}>${m}</option>`).join('');
@@ -15054,7 +15102,7 @@ function renderMapaProducaoTabela(force){
     <div style="font-size:10px;font-weight:800;color:#ffb300;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px">☀ Turno Dia</div>
     ${_mapaRenderCarrossel(MAPA_HORAS_DIA,data,maquinasSlots,false,chave)}
     <div style="font-size:10px;font-weight:800;color:#a78bfa;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px">🌙 Turno Noite</div>
-    ${_mapaRenderCarrossel(HORAS_NOITE,data,maquinasSlots,true,chave)}
+    ${_mapaRenderCarrossel(MAPA_HORAS_NOITE,data,maquinasSlots,true,chave)}
     `:`
     <div style="margin-bottom:4px">
       <div style="font-size:10px;font-weight:800;color:#ffb300;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px">☀ Turno Dia — 08:00 às 17:00</div>
@@ -15173,7 +15221,7 @@ function mapaGetProdDia(codMaquina){
   const slot=mapaFindChaveByNumero(codMaquina);
   if(!slot||!diaData[slot]) return 0;
   const rd=diaData[slot];
-  return [...MAPA_HORAS_DIA,...HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0);
+  return [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((rd[campoH(h)])||'').num),0);
 }
 
 function renderMapaZonaHTML(zona){
@@ -15214,7 +15262,7 @@ let _indBuscaPeca = '';        // busca da seção detalhada de peças
 const _indCache = {};
 let _indPrecisaRerender = true;
 const MESES_IND = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const _HORAS_TODAS = () => [...MAPA_HORAS_DIA, ...HORAS_NOITE];
+const _HORAS_TODAS = () => [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
 // Limpa apenas o cache de cálculos (não força rebuild do DOM — evita piscar no polling)
 function _indLimparCache(){ Object.keys(_indCache).forEach(k=>delete _indCache[k]); }
 // Marca que precisa reconstruir o DOM (usado por ações do usuário)
@@ -15292,7 +15340,7 @@ function _indChavesAnterior(periodo){
 }
 
 function _indCalcularPorChaves(chaves){
-  const HORAS = [...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS = [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   let totalPecas = 0;
   const porMaquina = {}, porPeca = {}, porHora = {};
   const maquinasAtivas = new Set(), horasComProd = new Set();
@@ -15825,7 +15873,7 @@ function _indSetupPullRefresh(wrap){
 }
 
 function _indMetasAtingidas(chaves){
-  const HORAS = [...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS = [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   const porMaq = {};
   chaves.forEach(chave => {
     const dia = mapaDados && mapaDados.metas_dias && mapaDados.metas_dias[chave];
@@ -16704,7 +16752,7 @@ function _ppecaChaveCod(cod){
   return u.replace(/^([A-Z]*)0+([0-9])/, '$1$2');
 }
 function _ppecaAgregar(per){
-  const HORAS=[...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS=[...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   const out={};
   if(!mapaDados || !mapaDados.metas_dias) return out;
   Object.entries(mapaDados.metas_dias).forEach(([chave, dia])=>{
@@ -16760,7 +16808,7 @@ function _ppecaRenderLista(){
   }
   const maxTotal=Math.max(...chaves.map(k=>dados[k].total),1);
   const corAcento = per.modo==='ano' ? '#3d9eff' : '#00e87a';
-  const HORAS=[...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS=[...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   return chaves.map(gkey=>{
     const d=dados[gkey]; const cod=d.cod; const total=d.total; const pct=Math.round(total/maxTotal*100);
     const gi=_PPECA_GRUPO_INFO[d.grupo]||_PPECA_GRUPO_INFO.maq;
@@ -16851,7 +16899,7 @@ function _ppecaAbrirDetalhe(grupo, cod){
   ].filter(Boolean).join('');
 
   // Distribuição por hora
-  const HORAS=[...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS=[...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   const mxH=Math.max(...HORAS.map(h=>d.porHora[h]||0),1);
   const hbars=HORAS.map(h=>{
     const v=d.porHora[h]||0;
@@ -16967,7 +17015,7 @@ function _pmensalSetSubTela(s){ _pmensalSubTela = s; window._pmensalPrecisaReren
 function _pmensalTotalDia(chave, sub){
   if(!mapaDados || !mapaDados.metas_dias || !mapaDados.metas_dias[chave]) return 0;
   const dia = mapaDados.metas_dias[chave];
-  const HORAS = [...MAPA_HORAS_DIA, ...HORAS_NOITE];
+  const HORAS = [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE];
   const prefixo = sub==='solda_topo' ? 's_' : 't_';
   let total = 0;
   Object.entries(dia).forEach(([slot,rd])=>{
@@ -17556,7 +17604,7 @@ function mapaAbrirMaquina(cod){
   const rdProd = (slotProd && mapaDados.metas_dias && mapaDados.metas_dias[chaveDia] && mapaDados.metas_dias[chaveDia][slotProd]) || {};
   const metaProd = parseInt(rdProd.meta)||0;
   const codProd = rdProd.cod||'';
-  const prodDia = slotProd ? [...MAPA_HORAS_DIA,...HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((rdProd[campoH(h)])||'').num),0) : 0;
+  const prodDia = slotProd ? [...MAPA_HORAS_DIA, ...MAPA_HORAS_NOITE].reduce((s,h)=>s+(parseCelVal((rdProd[campoH(h)])||'').num),0) : 0;
   // Se a tabela tem dados, usa como fonte de verdade
   if(metaProd>0) m.meta = metaProd;
   if(codProd) m.peca = codProd;
@@ -18562,11 +18610,9 @@ function mapaRobosProducaoHoje(robo){
     if(String(raw||'').trim()!=='') horasLancadas++;
     produzido += parseCelVal(raw||'').num;
   });
-  const _cAgora = campoH(String(hoje.getHours()).padStart(2,'0')+':00');
+  const _cAgora = campoH(_horaCorrendoAgora() || _horaFechadaAgora());
   const metaHora = metaRdHora(rd, _cAgora) || parseInt((celulas[String(robo)]||{}).meta_hora) || 0;
-  const esperado = _trocasRd(rd).length
-    ? [...HORAS_DIA, ...HORAS_NOITE].reduce((s,h)=>s+(String(rd[campoH(h)]||'').trim()!=='' ? (metaRdHora(rd, campoH(h)) || metaHora) : 0), 0)
-    : metaHora * horasLancadas;
+  const esperado = [...HORAS_DIA, ...HORAS_NOITE].reduce((s,h)=>s+(String(rd[campoH(h)]||'').trim()!=='' ? metaEfetivaHora(h, metaRdHora(rd, campoH(h)) || metaHora, chave) : 0), 0);
   const pct = esperado>0 ? Math.round(produzido/esperado*100) : null;
   return {produzido, metaHora, horasLancadas, esperado, pct, cod:codRdHora(rd, _cAgora)||rd.cod||''};
 }
