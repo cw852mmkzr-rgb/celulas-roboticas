@@ -2998,11 +2998,11 @@ const HORAS_CEDO  = ["06:00","07:00"];
 const HORAS_CEDO_DESDE = new Date(2026, 9, 12); // 12/10/2026
 // ===== HORÁRIO NOVO (16/12/2026, escala 5x2) =====
 // Colunas da Meta Diária dos robôs desde 16/12/2026, de segunda a sexta iguais. O rótulo é o FIM do intervalo e a meta
-// segue os MINUTOS da coluna: 11:24 = 10:00 às 11:24 = 84 min = 1,4 × a meta/h; 08:00 = 07:24 às 08:00 = 36 min = 0,6 ×.
+// segue os MINUTOS da coluna: 11:24 = 10:30 às 11:24 = 54 min = 0,9 × a meta/h; 08:00 = 07:24 às 08:00 = 36 min = 0,6 ×.
 // Dias anteriores ficam com as colunas antigas. O Mapa (outras máquinas) usa MAPA_HORAS_* e não mudou.
 const HORARIO_NOVO_DESDE = 20261216;
-const HORAS_NOVAS_MIN = {"08:00":36,"09:00":60,"09:30":30,"10:00":30,"11:24":84,"12:24":60,"13:24":60,"14:30":66,"15:30":60,"16:24":54,"17:24":60,"18:24":60,"19:24":60,"20:46":82};
-const HORAS_DIA_NOVO     = ["08:00","09:00","09:30","10:00","11:24","12:24","13:24","14:30","15:30","16:24"];
+const HORAS_NOVAS_MIN = {"08:00":36,"09:00":60,"09:30":30,"10:30":60,"11:24":54,"12:24":60,"13:24":60,"14:30":66,"15:30":60,"16:24":54,"17:24":60,"18:24":60,"19:24":60,"20:46":82};
+const HORAS_DIA_NOVO     = ["08:00","09:00","09:30","10:30","11:24","12:24","13:24","14:30","15:30","16:24"];
 const HORAS_NOITE_NOVO   = ["17:24","18:24","19:24","20:46"];
 const HORAS_DIA_ANTIGO   = ["08:00","09:00","09:30","10:00","11:00","12:00","13:00","14:00","14:30","15:00","16:00","17:00"];
 const HORAS_NOITE_ANTIGO = ["18:00","19:00","21:00","22:00"];   // 20:00 = janta, não tem produção
@@ -8547,7 +8547,7 @@ function _cntHojeISO(){ const d = new Date(); return d.getFullYear() + '-' + Str
 function _cntChave(iso){ const p = iso.split('-').map(Number); return p[0] + '_' + (p[1] - 1) + '_' + p[2]; }
 // coluna da Meta Diária de um horário — mesma regra da função tremps_slot do banco
 // Desde 16/12/2026. Folga nas pontas para não perder peça: antes das 07:24 entra na 08:00 e depois das 20:46 (até 22:00) entra na 20:46.
-const CNT_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,684,'h1124'],[684,744,'h1224'],
+const CNT_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
   [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1320,'h2046']];
 function _cntSlot(d){
   const m = d.getHours() * 60 + d.getMinutes();
@@ -10156,7 +10156,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && _dashSim) s
 // Robô sem contagem automática aparece como MANUAL, com o que foi lançado na Meta Diária.
 const VV_SLOTS = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,660,'h1100'],[660,720,'h1200'],
   [720,780,'h1300'],[780,840,'h1400'],[840,870,'h1430'],[870,900,'h1500'],[900,960,'h1600'],[960,1020,'h1700'],[1020,1080,'h1800'],[1080,1140,'h1900'],[1200,1260,'h2100'],[1260,1320,'h2200']];
-const VV_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[444,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,684,'h1124'],[684,744,'h1224'],
+const VV_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[444,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
   [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1246,'h2046']];
 function _vvSlots(d){ return horarioNovo(_vvChave(d)) ? VV_SLOTS_NOVO : VV_SLOTS; }
 const _vv = { on: false, modo: 'real', solo: false, tot: {}, rows: {}, ids: null, ult: [], flash: {}, canal: null, vivo: false, timers: [], sig: '', carregando: false, erro: '', sim: null, cache: {} };
