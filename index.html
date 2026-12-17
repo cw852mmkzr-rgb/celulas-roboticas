@@ -3061,7 +3061,7 @@ function horasDiaPara(chave){
   if(typeof chave === 'string'){
     const p = chave.split('_').map(Number);
     if(p.length === 3 && !p.some(isNaN)){
-      let hs = horarioNovo(chave) ? [...HORAS_CEDO, ...HORAS_DIA_NOVO] : [...HORAS_CEDO, ...HORAS_DIA_ANTIGO];
+      let hs = horarioNovo(chave) ? [...HORAS_DIA_NOVO] : [...HORAS_CEDO, ...HORAS_DIA_ANTIGO];
       const t = new Date(p[0], p[1], p[2]).getTime();
       if(t < HORAS_CEDO_DESDE.getTime() || (_cedoPausado(t) && !_diaTemCedo(chave))) hs = hs.filter(h => !HORAS_CEDO.includes(h));
       if(!horarioNovo(chave) && _ehSextaSem1430(p[0], p[1], p[2])) hs = hs.filter(h => h !== '14:30');
@@ -8324,7 +8324,7 @@ function _projDesenha(restanteSim, E){
 }
 
 // ===== PAINEL — meta do dia e do mês =====
-// Meta = só dias úteis (segunda a sexta), horas de 06:00 a 22:00, e cada robô conta só nas horas do turno dele.
+// Meta = só dias úteis (segunda a sexta), nas colunas de hora do dia, e cada robô conta só nas horas do turno dele.
 // Turno: definido pelo host em "Turnos dos robôs" ou, se não definido, estimado pelo histórico
 // (horas em que o robô rodou em pelo menos 40% dos últimos 20 dias úteis com produção).
 // Meta da hora segue o site: metaEfetivaHora (meia meta no :30 e às 15:00, sexta sem 14:30, 06/07 desde 12/10/2026).
@@ -8337,6 +8337,11 @@ function _pnValEquiv(dd, ch, r, h){
   const rd = dd[r] || dd[String(r)]; return rd ? parseCelVal(rd[campoH(x)] || '').num : 0;
 }
 function _pnIdx(h){ return _pnTodasHoras().indexOf(h); }
+// turno mostrado com as colunas do horário de hoje (por dentro fica o valor antigo, para não mudar a meta dos meses passados)
+function _pnTurnoVis(t){
+  const hs = horasDoDia(''), i = hs.find(h => _pnIdx(h) >= _pnIdx(t.ini)) || hs[0], f = hs.filter(h => _pnIdx(h) <= _pnIdx(t.fim)).pop() || hs[hs.length-1];
+  return {ini: i, fim: f};
+}
 function _pnMetaCel(){ const k = metaApKey(); return k ? celulas[k] : null; }
 function _pnChave(d){ return d.getFullYear()+'_'+d.getMonth()+'_'+d.getDate(); }
 function _pnUtil(d){ const w = d.getDay(); return w >= 1 && w <= 5; }
@@ -8546,8 +8551,8 @@ const _cnt = { sb: null }; // cliente Supabase (Realtime), criado só quando pre
 function _cntHojeISO(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function _cntChave(iso){ const p = iso.split('-').map(Number); return p[0] + '_' + (p[1] - 1) + '_' + p[2]; }
 // coluna da Meta Diária de um horário — mesma regra da função tremps_slot do banco
-// Desde 16/12/2026. Folga nas pontas para não perder peça: antes das 07:24 entra na 08:00 e depois das 20:46 (até 22:00) entra na 20:46.
-const CNT_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
+// Desde 16/12/2026 (sem 06:00 e 07:00). Folga nas pontas para não perder peça: das 05:00 às 08:00 tudo entra na 08:00 e depois das 20:46 (até 22:00) entra na 20:46.
+const CNT_SLOTS_NOVO = [[300,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
   [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1320,'h2046']];
 function _cntSlot(d){
   const m = d.getHours() * 60 + d.getMinutes();
@@ -9160,7 +9165,7 @@ function renderPainel(){
     const barra = (p) => `<div class="pn-bar"><i style="width:${Math.min(p || 0, 100)}%;background:${_pnCor(p)}"></i></div>`;
     return `<tr>
       <td><b class="pn-rn">${r}</b><span class="pn-st" style="--c:${stc}">${esc(st)}</span></td>
-      <td class="pn-turno">${t ? t.ini + '–' + t.fim + (t.est ? ' <em>est.</em>' : '') : '<span style="color:#4a5568">não roda</span>'}</td>
+      <td class="pn-turno">${t ? _pnTurnoVis(t).ini + '–' + _pnTurnoVis(t).fim + (t.est ? ' <em>est.</em>' : '') : '<span style="color:#4a5568">não roda</span>'}</td>
       <td>${hr ? (hr.mh || '—') : '—'}</td>
       ${D ? `<td>${F(hr.meta)}</td><td style="color:${_pnCor(ph)};font-weight:800">${F(hr.feito)}</td><td>${barra(ph)}<span class="pn-pc" style="color:${_pnCor(ph)}">${ph == null ? '—' : ph + '%'}</span></td>` : ''}
       <td>${F(mesMeta)}</td><td style="color:${_pnCor(pm)};font-weight:800">${F(mesFeito)}</td><td>${barra(pm)}<span class="pn-pc" style="color:${_pnCor(pm)}">${pm == null ? '—' : pm + '%'}</span></td>
@@ -9193,14 +9198,14 @@ function renderPainel(){
   if(isAdmin || isAdminMetas){
     const mc = _pnMetaCel(); const cfg = (mc && mc.turnos_robos) || {};
     const est = _pnTurnosEstimados((mc && mc.metas_dias) || {});
-    const opts = sel => _pnTodasHoras().filter(h => h === sel || HORAS_CEDO.includes(h) || horasDoDia('').includes(h)).map(h => `<option ${h === sel ? 'selected' : ''}>${h}</option>`).join('');
+    const opts = sel => _pnTodasHoras().filter(h => h === sel || horasDoDia('').includes(h)).map(h => `<option ${h === sel ? 'selected' : ''}>${h}</option>`).join('');
     turnosHTML = `<details class="pn-box pn-turnos" ${_pnTurnosAberto ? 'open' : ''} ontoggle="_pnTurnosAberto=this.open">
       <summary class="pn-box-t">⚙ Turnos dos robôs <em>em que horário cada robô roda — entra no cálculo da meta</em></summary>
       <div class="pn-tg">${ROBOS.map(r => {
         const c = cfg[r] || cfg[String(r)]; const e = est[r];
-        const v = c ? c : (e ? {ini: e.ini, fim: e.fim} : {ini: '06:00', fim: '17:00'});
-        return `<div class="pn-tr" data-r="${r}"><b>${r}</b>
-          <select class="pn-ti">${opts(v.ini || '06:00')}</select><span>às</span><select class="pn-tf">${opts(v.fim || '17:00')}</select>
+        const v0 = c ? c : (e ? {ini: e.ini, fim: e.fim} : {ini: '06:00', fim: '17:00'}), g = {ini: v0.ini || '06:00', fim: v0.fim || '17:00'}, v = _pnTurnoVis(g);
+        return `<div class="pn-tr" data-r="${r}" data-ini="${g.ini}" data-fim="${g.fim}"><b>${r}</b>
+          <select class="pn-ti">${opts(v.ini)}</select><span>às</span><select class="pn-tf">${opts(v.fim)}</select>
           <label><input type="checkbox" class="pn-to" ${(c && c.off) || (!c && !e) ? 'checked' : ''}> não roda</label>
           <em>${c ? 'definido' : (e ? 'estimado' : 'sem histórico')}</em></div>`;
       }).join('')}</div>
@@ -9222,7 +9227,10 @@ function _pnSalvarTurnos(){
   const k = metaApKey(); if(!k) return;
   const novo = {}; let erro = '';
   document.querySelectorAll('.pn-tr').forEach(el => {
-    const r = el.getAttribute('data-r'); const ini = el.querySelector('.pn-ti').value, fim = el.querySelector('.pn-tf').value, off = el.querySelector('.pn-to').checked;
+    const r = el.getAttribute('data-r'), g = {ini: el.getAttribute('data-ini'), fim: el.getAttribute('data-fim')}, vis = _pnTurnoVis(g);
+    let ini = el.querySelector('.pn-ti').value, fim = el.querySelector('.pn-tf').value; const off = el.querySelector('.pn-to').checked;
+    // não mexeu: mantém o valor guardado; 08:00 = começo do dia (nos meses antigos inclui 06:00 e 07:00)
+    ini = ini === vis.ini ? g.ini : (_pnIdx(ini) <= _pnIdx('08:00') ? '06:00' : ini); fim = fim === vis.fim ? g.fim : fim;
     if(!off && _pnIdx(fim) < _pnIdx(ini)) erro = 'Robô ' + r + ': o fim do turno está antes do início';
     novo[r] = off ? {off: true} : {ini, fim};
   });
@@ -10156,7 +10164,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && _dashSim) s
 // Robô sem contagem automática aparece como MANUAL, com o que foi lançado na Meta Diária.
 const VV_SLOTS = [[300,360,'h0600'],[360,420,'h0700'],[420,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,600,'h1000'],[600,660,'h1100'],[660,720,'h1200'],
   [720,780,'h1300'],[780,840,'h1400'],[840,870,'h1430'],[870,900,'h1500'],[900,960,'h1600'],[960,1020,'h1700'],[1020,1080,'h1800'],[1080,1140,'h1900'],[1200,1260,'h2100'],[1260,1320,'h2200']];
-const VV_SLOTS_NOVO = [[300,360,'h0600'],[360,420,'h0700'],[444,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
+const VV_SLOTS_NOVO = [[444,480,'h0800'],[480,540,'h0900'],[540,570,'h0930'],[570,630,'h1030'],[630,684,'h1124'],[684,744,'h1224'],
   [744,804,'h1324'],[804,870,'h1430'],[870,930,'h1530'],[930,984,'h1624'],[984,1044,'h1724'],[1044,1104,'h1824'],[1104,1164,'h1924'],[1164,1246,'h2046']];
 function _vvSlots(d){ return horarioNovo(_vvChave(d)) ? VV_SLOTS_NOVO : VV_SLOTS; }
 const _vv = { on: false, modo: 'real', solo: false, tot: {}, rows: {}, ids: null, ult: [], flash: {}, canal: null, vivo: false, timers: [], sig: '', carregando: false, erro: '', sim: null, cache: {} };
